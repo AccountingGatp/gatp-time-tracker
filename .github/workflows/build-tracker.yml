@@ -2,7 +2,9 @@ name: Build Desktop Tracker
 on:
   workflow_dispatch:
   push:
+    branches: ['main']
     tags: ['v*']
+    paths: ['tracker/**', 'scripts/**', '.github/workflows/build-tracker.yml']
 permissions:
   contents: read
 jobs:

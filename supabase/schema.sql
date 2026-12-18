@@ -182,7 +182,7 @@ create trigger on_auth_user_created
 
 -- Members may only change the end time, heartbeat and note of their own entries
 create or replace function public.guard_time_entry_update()
-returns trigger language plpgsql as $$
+returns trigger language plpgsql set search_path = '' as $
 begin
   if private.is_admin() then return new; end if;
   if new.user_id <> old.user_id or new.started_at <> old.started_at

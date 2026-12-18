@@ -58,7 +58,7 @@ If you use the legacy anon key, use `SUPABASE_ANON_KEY` instead of `SUPABASE_PUB
 
 ## 4. Build the Windows and macOS installers
 
-In GitHub → your repository → Settings → Secrets and variables → Actions → **New repository secret**, add the same public values:
+The deployed GATP repository already includes the Hubstafff **public client configuration** for building installers. It automatically builds on tracker-source changes to main, and the workflow can also be run manually. For another project, override the built-in public configuration in GitHub → Settings → Secrets and variables → Actions → **New repository secret**, using:
 
 - `SUPABASE_URL`
 - `SUPABASE_PUBLISHABLE_KEY` (or `SUPABASE_ANON_KEY`)
