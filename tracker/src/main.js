@@ -1,0 +1,646 @@
+// GATP Time Tracker — main process
+// Tracks time against client + task, measures keyboard/mouse activity,
+// logs the app/window in use, and takes a screenshot at a random moment
+// in every 10-minute block. Only while the timer is running.
+
+import {
+  app, BrowserWindow, Tray, Menu, ipcMain, powerMonitor, desktopCapturer, screen,
+  Notification, nativeImage, dialog, shell, systemPreferences,
+} from 'electron';
+import { createClient } from '@supabase/supabase-js';
+import fs from 'node:fs';
+import path from 'node:path';
+import crypto from 'node:crypto';
+import { fileURLToPath } from 'node:url';
+import { Outbox } from './outbox.js';
+import { blockStart, planScreenshots, effectiveSettings } from './screenshot-schedule.js';
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const isMac = process.platform === 'darwin';
+const SLOT_MIN = 10;                         // activity blocks are always 10 minutes, aligned to the clock
+
+if (!app.requestSingleInstanceLock()) app.quit();
+
+// ---------------------------------------------------------------- paths
+const dataDir = app.getPath('userData');
+const shotsDir = path.join(dataDir, 'pending-screenshots');
+fs.mkdirSync(shotsDir, { recursive: true, mode: 0o700 });
+const stateFile = path.join(dataDir, 'state.json');
+const sessionFile = path.join(dataDir, 'session.json');
+const userConfigFile = path.join(dataDir, 'config.json');
+
+const readJson = (f, d) => { try { return JSON.parse(fs.readFileSync(f, 'utf8')); } catch { return d; } };
+const writeJson = (f, v) => { fs.writeFileSync(f + '.tmp', JSON.stringify(v), { mode: 0o600 }); fs.renameSync(f + '.tmp', f); };
+const log = {
+  file: path.join(dataDir, 'tracker.log'),
+  write(level, args) {
+    const line = `${new Date().toISOString()} ${level} ${args.map(a => (a instanceof Error ? a.stack : typeof a === 'string' ? a : JSON.stringify(a))).join(' ')}\n`;
+    try { fs.appendFileSync(this.file, line); } catch {}
+    if (!app.isPackaged) process.stdout.write(line);
+  },
+  info(...a) { this.write('INFO', a); },
+  error(...a) { this.write('ERROR', a); },
+};
+
+// ---------------------------------------------------------------- config
+function loadConfig() {
+  const built = readJson(path.join(__dirname, 'config.json'), {});
+  const user = readJson(userConfigFile, {});
+  return {
+    supabaseUrl: built.supabaseUrl || user.supabaseUrl || '',
+    supabaseAnonKey: built.supabaseAnonKey || user.supabaseAnonKey || '',
+  };
+}
+let config = loadConfig();
+
+// ---------------------------------------------------------------- supabase
+let supabase = null;
+function makeClient() {
+  if (!config.supabaseUrl || !config.supabaseAnonKey) return null;
+  const storage = {
+    getItem: k => readJson(sessionFile, {})[k] ?? null,
+    setItem: (k, v) => { const s = readJson(sessionFile, {}); s[k] = v; writeJson(sessionFile, s); },
+    removeItem: k => { const s = readJson(sessionFile, {}); delete s[k]; writeJson(sessionFile, s); },
+  };
+  return createClient(config.supabaseUrl, config.supabaseAnonKey, {
+    auth: { storage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+  });
+}
+supabase = makeClient();
+
+const outbox = new Outbox(dataDir, () => (state.user ? supabase : null), log, () => state.user?.id || null);
+
+// ---------------------------------------------------------------- state
+const saved = readJson(stateFile, {});
+const state = {
+  user: null,                 // { id, email }
+  profile: null,              // { full_name, role }
+  settings: { screenshot_frequency: 0, screenshots_enabled: false, blur_screenshots: true, notify_screenshots: true, capture_all_monitors: true, app_usage_enabled: false, website_usage_enabled: false, idle_minutes: 5, company_name: 'GATP Solutions' },
+  screenshotPlan: null, settingsLoaded: false, locked: false,
+  clients: [],
+  tasks: [],
+  selection: saved.selection || { clientId: null, taskId: null, note: '' },
+  running: null,              // { id, clientId, taskId, note, startedAt }
+  slot: null,                 // current 10-minute block
+  idle: { since: null, prompting: false },
+  lastShot: null,             // { id, path, file, thumb, takenAt, deleted }
+  todayServerSeconds: 0,
+  todayLocal: {},             // entry id -> seconds tracked this session
+  autoLaunch: saved.autoLaunch !== false,
+  error: null,
+  lastTickAt: Date.now(),
+};
+
+function persist() {
+  writeJson(stateFile, {
+    selection: state.selection,
+    autoLaunch: state.autoLaunch,
+    running: state.running,
+    lastTickAt: state.lastTickAt,
+    owner: state.user?.id || saved.owner || null,
+    screenshotPlan: state.screenshotPlan,
+    lastShot: state.lastShot && { ...state.lastShot, thumb: null },
+  });
+}
+
+// ---------------------------------------------------------------- windows & tray
+let win = null;
+let dashWin = null;
+let tray = null;
+let quitting = false;
+
+function createWindow() {
+  win = new BrowserWindow({
+    width: 380, height: 700, resizable: false, maximizable: false, fullscreenable: false,
+    title: 'GATP Time Tracker', show: false, backgroundColor: '#f6f7f9',
+    icon: path.join(__dirname, 'assets', 'icon.png'),
+    webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false },
+  });
+  win.setMenuBarVisibility(false);
+  win.loadFile(path.join(__dirname, 'ui', 'index.html'));
+  win.once('ready-to-show', () => { if (!process.argv.includes('--hidden')) win.show(); });
+  win.on('close', e => {
+    if (!quitting) { e.preventDefault(); win.hide(); if (isMac) app.dock?.hide(); }
+  });
+}
+
+function showWindow() {
+  if (!win) return;
+  if (isMac) app.dock?.show();
+  win.show(); win.focus();
+}
+
+function trayImage(running) {
+  const img = nativeImage.createFromPath(path.join(__dirname, 'assets', running ? 'tray-on.png' : 'tray-off.png'));
+  return img.resize({ width: 16, height: 16 });
+}
+
+function createTray() {
+  tray = new Tray(trayImage(false));
+  tray.setToolTip('GATP Time Tracker');
+  tray.on('click', showWindow);
+  updateTray();
+}
+
+function updateTray() {
+  if (!tray) return;
+  const r = state.running;
+  tray.setImage(trayImage(!!r));
+  const label = r ? `Tracking: ${clientName(r.clientId)} — ${taskName(r.taskId)}` : 'Timer stopped';
+  tray.setToolTip(`GATP Time Tracker\n${label}`);
+  tray.setContextMenu(Menu.buildFromTemplate([
+    { label, enabled: false },
+    { type: 'separator' },
+    r ? { label: 'Stop timer', click: () => stopTimer() }
+      : { label: 'Start timer', enabled: !!(state.user && state.selection.clientId && state.selection.taskId), click: () => startTimer(state.selection) },
+    { label: 'Open tracker', click: showWindow },
+    { label: 'My timesheet / dashboard', enabled: !!state.user, click: openDashboard },
+    { type: 'separator' },
+    { label: 'Quit', click: () => quitApp() },
+  ]));
+}
+
+// ---------------------------------------------------------------- helpers
+const clientName = id => state.clients.find(c => c.id === id)?.name || '—';
+const taskName = id => state.tasks.find(t => t.id === id)?.name || '—';
+const slotStartOf = blockStart;
+const iso = ms => new Date(ms).toISOString();
+const dayKey = ms => { const d = new Date(ms); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
+
+function sendState() {
+  if (!win || win.isDestroyed()) return;
+  const r = state.running;
+  const now = Date.now();
+  const runningSec = r ? Math.max(0, Math.round((now - r.startedAt) / 1000)) : 0;
+  const localSec = Object.entries(state.todayLocal).reduce((a, [id, s]) => a + (r && id === r.id ? 0 : s), 0);
+  win.webContents.send('state', {
+    configured: !!supabase,
+    user: state.user, profile: state.profile,
+    clients: state.clients.filter(c => c.active),
+    tasks: state.tasks.filter(t => t.active),
+    selection: state.selection,
+    running: r && { ...r, seconds: runningSec },
+    todaySeconds: state.todayServerSeconds + localSec + runningSec,
+    slotActivity: state.slot && state.slot.tracked > 0 ? Math.round(100 * state.slot.active / state.slot.tracked) : null,
+    idle: state.idle.since ? Math.round((now - state.idle.since) / 60000) : null,
+    lastShot: state.lastShot,
+    screenshotsEnabled: state.settings.screenshots_enabled,
+    screenshotFrequency: state.settings.screenshot_frequency,
+    canTrack: state.profile?.active === true && state.settingsLoaded,
+    syncError: outbox.lastError,
+    failedCount: outbox.failedCount,
+    pending: outbox.pending,
+    online: outbox.online,
+    error: state.error,
+    autoLaunch: state.autoLaunch,
+    needsScreenPermission: isMac && systemPreferences.getMediaAccessStatus('screen') !== 'granted',
+    company: state.settings.company_name,
+    version: app.getVersion(),
+  });
+}
+
+// ---------------------------------------------------------------- sign in
+async function afterSignIn(user) {
+  Object.assign(saved, readJson(stateFile, {}));
+  state.user = { id: user.id, email: user.email };
+  state.profile = null; state.settingsLoaded = false;
+  state.screenshotPlan = saved.owner === user.id && saved.screenshotPlan?.start === blockStart(Date.now()) ? saved.screenshotPlan : null;
+  state.lastShot = saved.owner === user.id ? (saved.lastShot || null) : null;
+  state.todayLocal = {}; state.todayServerSeconds = 0;
+  state.error = null;
+  await loadReferenceData();
+  recoverUnfinished();
+  await refreshToday();
+  outbox.flush();
+  updateTray();
+  sendState();
+}
+
+async function loadReferenceData() {
+  if (!state.user) return;
+  const owner = state.user.id;
+  const [p, s, c, t] = await Promise.all([
+    supabase.from('profiles').select('*').eq('id', state.user.id).maybeSingle(),
+    supabase.from('settings').select('*').eq('id', 1).maybeSingle(),
+    supabase.from('clients').select('id, name, active').order('name'),
+    supabase.from('tasks').select('id, client_id, name, active').order('name'),
+  ]);
+  if (state.user?.id !== owner) return;
+  if (p.data) state.profile = p.data;
+  if (s.data && p.data && typeof s.data.screenshot_frequency === 'number') {
+    const prior = state.settings.screenshot_frequency;
+    state.settings = effectiveSettings(s.data, p.data);
+    state.settingsLoaded = true;
+    if (state.running && prior !== state.settings.screenshot_frequency) {
+      // Apply newly changed frequency at the next 10-minute boundary; disabling is immediate.
+      if (!state.settings.screenshots_enabled && state.screenshotPlan) state.screenshotPlan.times = [];
+    }
+  } else if (!state.settingsLoaded) {
+    state.error = 'Tracking settings unavailable. Check the database setup and connection.';
+  }
+  if (c.data) { state.clients = c.data; writeJson(path.join(dataDir, 'clients-cache.json'), c.data); }
+  else state.clients = readJson(path.join(dataDir, 'clients-cache.json'), state.clients);
+  if (t.data) { state.tasks = t.data; writeJson(path.join(dataDir, 'tasks-cache.json'), t.data); }
+  else state.tasks = readJson(path.join(dataDir, 'tasks-cache.json'), state.tasks);
+  if (state.profile && state.profile.active === false) {
+    state.error = 'Your account has been deactivated. Please contact your manager.';
+    if (state.running) stopTimer();
+  } else if (state.settingsLoaded) state.error = null;
+}
+
+async function refreshToday() {
+  if (!state.user) return;
+  const owner = state.user.id;
+  const start = new Date(); start.setHours(0, 0, 0, 0);
+  const { data, error } = await supabase.from('v_time_entries')
+    .select('id, seconds').eq('user_id', state.user.id).gte('started_at', start.toISOString());
+  if (error || !data || state.user?.id !== owner) return;
+  // count server entries except the ones this session is already counting itself
+  state.todayServerSeconds = data.filter(e => !(e.id in state.todayLocal)).reduce((a, e) => a + (e.seconds || 0), 0);
+}
+
+ipcMain.handle('sign-in', async (_e, { email, password }) => {
+  const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
+  if (error) return { error: error.message === 'Invalid login credentials' ? 'Wrong email or password.' : error.message };
+  await afterSignIn(data.user);
+  return { ok: true };
+});
+
+ipcMain.handle('sign-up', async (_e, { email, password }) => {
+  const { data, error } = await supabase.auth.signUp({ email: email.trim(), password });
+  if (error) {
+    const notInvited = /database error|not been invited/i.test(error.message);
+    return { error: notInvited ? 'This email has not been invited yet. Ask your manager to add it in the dashboard.' : error.message };
+  }
+  if (!data.session) return { error: 'Account created. Check your email to confirm it, then sign in.' };
+  await afterSignIn(data.user);
+  return { ok: true };
+});
+
+ipcMain.handle('sign-out', async () => {
+  if (state.running) await stopTimer();
+  await Promise.race([outbox.flush(), new Promise(r => setTimeout(r, 4000))]);
+  if (dashWin && !dashWin.isDestroyed()) dashWin.destroy();
+  await supabase.auth.signOut().catch(() => {});
+  state.user = null; state.profile = null; state.settingsLoaded = false; state.lastShot = null; state.todayLocal = {}; state.todayServerSeconds = 0;
+  updateTray(); sendState();
+});
+
+ipcMain.handle('save-config', async (_e, { supabaseUrl, supabaseAnonKey }) => {
+  const url = new URL(supabaseUrl.trim());
+  const key = supabaseAnonKey.trim();
+  let ok = /^sb_publishable_[A-Za-z0-9_-]+$/.test(key);
+  try { ok ||= key.split('.').length === 3 && JSON.parse(Buffer.from(key.split('.')[1], 'base64url').toString()).role === 'anon'; } catch {}
+  if (url.protocol !== 'https:' || url.username || url.password || url.pathname !== '/' || url.search || url.hash || !ok) return { error: 'Use an HTTPS project URL and the public publishable/anon key only.' };
+  writeJson(userConfigFile, { supabaseUrl: url.origin, supabaseAnonKey: key });
+  config = loadConfig();
+  supabase = makeClient();
+  sendState();
+  return { ok: !!supabase };
+});
+
+// ---------------------------------------------------------------- timer
+function newSlot(now) {
+  const start = slotStartOf(now);
+  const end = start + SLOT_MIN * 60000;
+  if (!state.screenshotPlan || state.screenshotPlan.start !== start) {
+    state.screenshotPlan = { start, times: planScreenshots(start, state.settings.screenshot_frequency, now) };
+  }
+  state.screenshotPlan.times = state.screenshotPlan.times.filter(at => at >= now);
+  state.slot = { start, end, tracked: 0, active: 0, apps: new Map() };
+}
+
+function flushSlot(final) {
+  const r = state.running, s = state.slot;
+  if (!r || !s || s.tracked === 0) return;
+  outbox.add({
+    type: 'upsert', table: 'activity_slots', onConflict: 'time_entry_id,slot_start',
+    row: { user_id: state.user.id, time_entry_id: r.id, slot_start: iso(s.start), tracked_seconds: s.tracked, active_seconds: s.active },
+  }, `slot:${r.id}:${s.start}`);
+  if (final && s.apps.size) {
+    const rows = [...s.apps.values()].map(a => ({
+      event_id: crypto.randomUUID(), user_id: state.user.id, time_entry_id: r.id, slot_start: iso(s.start),
+      app_name: a.app, window_title: a.title, url: a.url, seconds: a.seconds,
+    }));
+    outbox.add({ type: 'insert', table: 'app_usage', row: rows });
+    s.apps.clear();
+  }
+}
+
+async function startTimer({ clientId, taskId, note }) {
+  if (!state.user || state.locked || !clientId || !taskId) return { error: 'Choose a client and a task first.' };
+  if (state.profile?.active !== true || !state.settingsLoaded) return { error: state.error || 'Connect to the server to verify your account and tracking settings.' };
+  if (!state.clients.some(c => c.id === clientId && c.active) || !state.tasks.some(t => t.id === taskId && t.active && (t.client_id == null || t.client_id === clientId))) return { error: 'Select an active client and a valid task.' };
+  if (state.running) await stopTimer();
+  const now = Date.now();
+  state.selection = { clientId, taskId, note: note || '' };
+  state.running = { id: crypto.randomUUID(), clientId, taskId, note: note || '', startedAt: now, owner: state.user.id };
+  state.todayLocal[state.running.id] = 0;
+  state.idle = { since: null, prompting: false };
+  state.lastTickAt = now;
+  newSlot(now);
+  outbox.add({
+    type: 'insert', table: 'time_entries',
+    row: { id: state.running.id, user_id: state.user.id, client_id: clientId, task_id: taskId,
+           note: note || null, started_at: iso(now), last_seen_at: iso(now), source: 'tracker' },
+  });
+  persist(); updateTray(); sendState();
+  log.info('Timer started', clientName(clientId), taskName(taskId));
+  return { ok: true };
+}
+
+async function stopTimer(at = Date.now()) {
+  const r = state.running;
+  if (!r) return;
+  const end = Math.max(at, r.startedAt);
+  if (state.slot) {
+    state.slot.tracked = Math.max(0, Math.min(state.slot.tracked, Math.round((end - Math.max(r.startedAt,state.slot.start)) / 1000)));
+    state.slot.active = Math.min(state.slot.active, state.slot.tracked);
+  }
+  flushSlot(true);
+  state.todayLocal[r.id] = Math.round((end - r.startedAt) / 1000);
+  outbox.add({ type: 'update', table: 'time_entries', id: r.id, patch: { ended_at: iso(end), last_seen_at: iso(end) } }, `hb:${r.id}`);
+  state.running = null; state.slot = null; state.idle = { since: null, prompting: false };
+  persist(); updateTray(); sendState();
+  log.info('Timer stopped');
+}
+
+ipcMain.handle('start', (_e, sel) => startTimer(sel));
+ipcMain.handle('stop', () => stopTimer());
+ipcMain.handle('select', async (_e, sel) => {
+  state.selection = { ...state.selection, ...sel };
+  persist();
+  // switching client or task while running starts a new entry, like Hubstaff
+  const r = state.running;
+  if (r && sel.clientId && sel.taskId && (sel.clientId !== r.clientId || sel.taskId !== r.taskId)) {
+    await startTimer(state.selection);
+  }
+  updateTray(); sendState();
+});
+
+// recover from a crash / forced shutdown while the timer was running
+function recoverUnfinished() {
+  if (!saved.running || !state.user || (saved.running.owner || saved.owner) !== state.user.id) return;
+  const end = Math.max(saved.running.startedAt, saved.lastTickAt || saved.running.startedAt);
+  outbox.add({ type: 'update', table: 'time_entries', id: saved.running.id, patch: { ended_at: iso(end), last_seen_at: iso(end) } }, `hb:${saved.running.id}`);
+  log.info('Closed entry left open by previous session', saved.running.id);
+  state.lastShot = saved.lastShot || null;
+  saved.running = null;
+  persist();
+}
+
+// ---------------------------------------------------------------- the 1-second loop
+let tickCount = 0;
+let windowBusy = false;
+
+async function tick() {
+  const now = Date.now();
+  const gap = now - state.lastTickAt;
+  state.lastTickAt = now;
+  tickCount++;
+  const r = state.running;
+  if (!r) { if (tickCount % 5 === 0) sendState(); return; }
+
+  // computer was asleep (loop paused): end the entry when it stopped
+  if (gap > 120000) { await stopTimer(now - gap); return; }
+
+  if (now >= state.slot.end) { flushSlot(true); newSlot(now); persist(); }
+  const s = state.slot;
+  const idleSec = powerMonitor.getSystemIdleTime();
+  const idleLimit = Math.max(1, state.settings.idle_minutes || 5) * 60;
+
+  if (idleSec >= idleLimit) {
+    if (!state.idle.since) { state.idle.since = now - idleSec * 1000; log.info('Idle since', iso(state.idle.since)); }
+  } else if (state.idle.since && idleSec < 3 && !state.idle.prompting) {
+    askAboutIdle();
+  }
+
+  const secs = Math.max(0, Math.min(5, Math.round(gap / 1000)));
+  s.tracked = Math.min(600, Math.round((now - Math.max(r.startedAt,s.start)) / 1000));
+  if (!state.idle.since && !state.locked) {
+    if (idleSec < 1) s.active = Math.min(s.tracked, s.active + Math.min(1, secs));
+    state.todayLocal[r.id] = Math.round((now - r.startedAt) / 1000);
+
+    if (tickCount % 5 === 0 && !windowBusy && state.settings.app_usage_enabled && !state.locked) recordActiveWindow(5);
+  }
+
+  // Consume every due point once even when idle or locked. Never catch up missed screenshots.
+  const due = state.screenshotPlan?.times || [];
+  while (due.length && due[0] <= now) {
+    const planned = due.shift();
+    persist(); // consume the point durably before requesting screen capture
+    if (now - planned < 5000 && state.settings.screenshots_enabled && !state.idle.since && !state.locked && idleSec < idleLimit)
+      takeScreenshot().catch(e => log.error('Screenshot failed', e));
+  }
+
+  if (tickCount % 60 === 0) {
+    outbox.add({ type: 'update', table: 'time_entries', id: r.id, patch: { last_seen_at: iso(now) } }, `hb:${r.id}`);
+    flushSlot(false);
+    persist();
+  }
+  
+  sendState();
+}
+
+async function askAboutIdle() {
+  state.idle.prompting = true;
+  const r = state.running;
+  const since = state.idle.since;
+  const mins = Math.round((Date.now() - since) / 60000);
+  showWindow();
+  const { response } = await dialog.showMessageBox(win, {
+    type: 'question',
+    title: 'You were idle',
+    message: `No keyboard or mouse activity for ${mins} minute${mins === 1 ? '' : 's'}.`,
+    detail: `Since ${new Date(since).toLocaleTimeString()}. Was this work time (for example a call or a meeting)?`,
+    buttons: ['Discard idle time and continue', 'Keep idle time', 'Discard idle time and stop timer'],
+    defaultId: 0, cancelId: 1, noLink: true,
+  });
+  if (!state.running || state.running.id !== r.id) return;
+  if (response === 1) {
+    // The activity loop counts tracked elapsed seconds during the idle prompt.
+    // Keep means the elapsed time remains with zero activity during the idle period.
+    state.idle = { since: null, prompting: false };
+    log.info('Idle time kept', mins, 'min');
+  } else {
+    const sel = { clientId: r.clientId, taskId: r.taskId, note: r.note };
+    await stopTimer(since);
+    log.info('Idle time discarded', mins, 'min');
+    if (response === 0) await startTimer(sel);
+  }
+  sendState();
+}
+
+let getActiveWindow = null;
+async function recordActiveWindow(seconds) {
+  windowBusy = true;
+  const recordingSlot = state.slot; const recordingRun = state.running;
+  try {
+    if (!getActiveWindow) ({ activeWindow: getActiveWindow } = await import('get-windows'));
+    const w = await getActiveWindow({ accessibilityPermission: false, screenRecordingPermission: true });
+    const s = state.slot;
+    if (!w || !s || s !== recordingSlot || state.running !== recordingRun || !state.settings.app_usage_enabled || state.idle.since || state.locked) return;
+    const appName = (w.owner?.name || 'Unknown').slice(0, 120);
+    const title = ''; // avoid collecting potentially sensitive document or browser tab titles
+    let url = null;
+    if (state.settings.website_usage_enabled && w.url) { try { url = new URL(w.url).hostname.slice(0, 253) || null; } catch {} }
+    const key = `${appName}\u0000${title}\u0000${url || ''}`;
+    const a = s.apps.get(key) || { app: appName, title, url, seconds: 0 };
+    a.seconds += seconds;
+    s.apps.set(key, a);
+    s.lastApp = appName;
+  } catch (e) {
+    if (tickCount % 600 === 0) log.error('Active window lookup failed', e.message);
+  } finally {
+    windowBusy = false;
+  }
+}
+
+// ---------------------------------------------------------------- screenshots
+let captureBusy = false;
+async function takeScreenshot() {
+  const r = state.running, s = state.slot, userId = state.user?.id;
+  const canCapture = () => !!(r && s && userId && state.running === r && state.slot === s && state.user?.id === userId && state.settingsLoaded && state.settings.screenshots_enabled && !state.idle.since && !state.locked && powerMonitor.getSystemIdleState(Math.max(1, state.settings.idle_minutes || 5) * 60) === 'active');
+  if (captureBusy || !canCapture()) return;
+  if (isMac && systemPreferences.getMediaAccessStatus('screen') !== 'granted') return;
+
+  captureBusy = true;
+  try {
+  const displays = screen.getAllDisplays();
+  const maxW = Math.max(...displays.map(d => d.size.width * d.scaleFactor));
+  const maxH = Math.max(...displays.map(d => d.size.height * d.scaleFactor));
+  const scale = Math.min(1, 1600 / maxW);
+  const sources = await desktopCapturer.getSources({
+    types: ['screen'], thumbnailSize: { width: Math.round(maxW * scale), height: Math.round(maxH * scale) },
+  });
+  if (!canCapture()) return;
+  const takenAt = Date.now();
+  const activity = s.tracked > 0 ? Math.round(100 * s.active / s.tracked) : 0;
+  let first = null;
+
+  const selected = state.settings.capture_all_monitors ? sources : sources.filter(src => src.display_id === String(screen.getPrimaryDisplay().id)).slice(0, 1);
+  for (const [index, src] of selected.entries()) {
+    let img = src.thumbnail;
+    if (img.isEmpty()) continue;
+    const { width } = img.getSize();
+    if (width > 1600) img = img.resize({ width: 1600, quality: 'good' });
+    if (state.settings.blur_screenshots) {
+      const w = img.getSize().width;
+      img = img.resize({ width: Math.round(w / 10), quality: 'good' }).resize({ width: Math.min(w, 1280), quality: 'good' });
+    }
+    const id = crypto.randomUUID();
+    const storagePath = `${userId}/${dayKey(takenAt)}/${id}.jpg`;
+    const file = path.join(shotsDir, `${id}.jpg`);
+    fs.writeFileSync(file, img.toJPEG(55), { mode: 0o600 });
+    outbox.add({
+      type: 'screenshot', table: 'screenshots', bucket: 'screenshots', path: storagePath, file,
+      row: { id, user_id: state.user.id, time_entry_id: r.id, taken_at: iso(takenAt), storage_path: storagePath,
+             screen_index: index, activity_pct: activity, app_name: s.lastApp || null },
+    });
+    if (!first) first = { id, path: storagePath, file, thumb: img.resize({ width: 320 }).toDataURL(), takenAt, deleted: false, extra: [] };
+    else first.extra.push({ id, path: storagePath, file });
+  }
+  if (!first) return;
+  state.lastShot = first;
+  persist(); sendState();
+  if (state.settings.notify_screenshots && Notification.isSupported()) {
+    new Notification({ title: 'Screenshot taken', body: 'You can delete it from the tracker window.', silent: true }).show();
+  }
+  log.info('Screenshot taken', selected.length, 'screen(s)');
+  } finally { captureBusy = false; }
+}
+
+ipcMain.handle('delete-screenshot', () => {
+  const shot = state.lastShot;
+  if (!shot || shot.deleted) return;
+  for (const s of [shot, ...(shot.extra || [])]) {
+    try { fs.unlinkSync(s.file); } catch {}
+    outbox.add({ type: 'remove', bucket: 'screenshots', path: s.path });
+    outbox.add({ type: 'update', table: 'screenshots', id: s.id, patch: { storage_path: null, deleted_by_user: true } });
+  }
+  state.lastShot = { ...shot, deleted: true, thumb: null };
+  persist(); sendState();
+});
+
+// ---------------------------------------------------------------- misc IPC
+ipcMain.handle('get-state', () => { sendState(); });
+ipcMain.handle('refresh', async () => { await loadReferenceData(); await refreshToday(); sendState(); });
+ipcMain.handle('open-dashboard', () => openDashboard());
+ipcMain.handle('open-screen-permission', () => {
+  shell.openExternal('x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture');
+});
+ipcMain.handle('set-auto-launch', (_e, on) => { state.autoLaunch = !!on; applyAutoLaunch(); persist(); sendState(); });
+ipcMain.handle('quit', () => quitApp());
+ipcMain.on('dashboard-bridge', e => {
+  e.returnValue = { supabaseUrl: config.supabaseUrl, supabaseAnonKey: config.supabaseAnonKey };
+});
+
+function dashboardPath() {
+  return app.isPackaged
+    ? path.join(process.resourcesPath, 'dashboard', 'index.html')
+    : path.join(__dirname, '..', '..', 'dashboard', 'index.html');
+}
+
+function openDashboard() {
+  if (dashWin && !dashWin.isDestroyed()) { dashWin.show(); dashWin.focus(); return; }
+  if (isMac) app.dock?.show();
+  dashWin = new BrowserWindow({
+    width: 1360, height: 860, title: 'GATP Time Tracker — Dashboard', backgroundColor: '#f6f7f9',
+    webPreferences: { preload: path.join(__dirname, 'dash-preload.cjs'), contextIsolation: true, nodeIntegration: false },
+  });
+  dashWin.setMenuBarVisibility(false);
+  dashWin.loadFile(dashboardPath());
+  dashWin.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
+}
+
+function applyAutoLaunch() {
+  if (!app.isPackaged) return;
+  app.setLoginItemSettings({ openAtLogin: state.autoLaunch, args: ['--hidden'] });
+}
+
+async function quitApp() {
+  if (state.running) {
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'question', buttons: ['Stop timer and quit', 'Cancel'], defaultId: 0, cancelId: 1,
+      message: 'Your timer is running.', detail: 'Quitting will stop it.',
+    });
+    if (response !== 0) return;
+    await stopTimer();
+  }
+  await Promise.race([outbox.flush(), new Promise(r => setTimeout(r, 4000))]);
+  quitting = true;
+  app.quit();
+}
+
+// ---------------------------------------------------------------- start up
+app.on('second-instance', showWindow);
+app.on('activate', showWindow);
+app.on('before-quit', () => { quitting = true; if (state.running) stopTimer(); });
+app.on('window-all-closed', e => e.preventDefault());
+
+app.whenReady().then(async () => {
+  createWindow();
+  createTray();
+  applyAutoLaunch();
+  powerMonitor.on('lock-screen', () => { state.locked = true; if (state.running) stopTimer(); });
+  powerMonitor.on('unlock-screen', () => { state.locked = false; });
+  powerMonitor.on('suspend', () => { if (state.running) stopTimer(); });
+  powerMonitor.on('shutdown', () => { if (state.running) stopTimer(); });
+
+  if (supabase) {
+    try {
+      const { data } = await supabase.auth.getSession();
+      if (data?.session?.user) await afterSignIn(data.session.user);
+    } catch (e) { log.error('Session restore failed', e); }
+    supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') { if (state.running) stopTimer(); state.user = null; state.profile = null; state.settingsLoaded = false; state.lastShot = null; updateTray(); sendState(); }
+      if (event === 'TOKEN_REFRESHED' && session) outbox.flush();
+    });
+  }
+
+  setInterval(() => tick().catch(e => log.error('tick', e)), 1000);
+  setInterval(() => outbox.flush(), 15000);
+  setInterval(() => { if (state.user) { loadReferenceData().catch(e => log.error('Settings refresh failed', e.message)); refreshToday().catch(() => {}); } }, 60000);
+  sendState();
+  log.info('Started', app.getVersion(), process.platform);
+});

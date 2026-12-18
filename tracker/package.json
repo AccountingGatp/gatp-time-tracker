@@ -1,0 +1,82 @@
+{
+  "name": "gatp-time-tracker",
+  "productName": "GATP Time Tracker",
+  "version": "1.1.0",
+  "description": "Time tracking with activity and screenshots for the GATP team",
+  "author": "GATP Solutions",
+  "type": "module",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dist:win": "electron-builder --win --x64",
+    "dist:mac": "electron-builder --mac",
+    "check": "node --check src/main.js && node --check src/outbox.js && node --check src/screenshot-schedule.js && node --check src/ui/ui.js",
+    "test": "node --test test/*.test.js"
+  },
+  "dependencies": {
+    "@supabase/supabase-js": "^2.120.1",
+    "get-windows": "^10.0.0"
+  },
+  "devDependencies": {
+    "electron": "^45.0.0",
+    "electron-builder": "^26.0.0"
+  },
+  "build": {
+    "appId": "com.gatpsolutions.timetracker",
+    "productName": "GATP Time Tracker",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "extraResources": [
+      {
+        "from": "../dashboard",
+        "to": "dashboard"
+      }
+    ],
+    "asarUnpack": [
+      "node_modules/get-windows/**"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "runAfterFinish": true,
+      "createDesktopShortcut": true
+    },
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png",
+      "category": "public.app-category.productivity",
+      "identity": null,
+      "extendInfo": {
+        "NSScreenCaptureUsageDescription": "GATP Time Tracker takes screenshots while your timer is running, as agreed in the team time-tracking policy.",
+        "LSUIElement": false
+      }
+    },
+    "npmRebuild": false,
+    "artifactName": "GATP-Time-Tracker-${version}-${os}-${arch}.${ext}"
+  }
+}

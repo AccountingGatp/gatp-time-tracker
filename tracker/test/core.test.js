@@ -1,0 +1,94 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import path from 'node:path';
+import { blockStart, BLOCK_MS, planScreenshots, effectiveSettings } from '../src/screenshot-schedule.js';
+import { Outbox } from '../src/outbox.js';
+import { publicConfig } from '../../scripts/config.mjs';
+
+const log = {error(){}};
+const pause = () => new Promise(r => setImmediate(r));
+const testDir = t => {const d=mkdtempSync(path.join(tmpdir(),'gatp-test-'));t.after(()=>rmSync(d,{recursive:true,force:true}));return d;};
+async function idle(q) { for (let i=0;i<100 && q.busy;i++) await pause(); assert.equal(q.busy,false); }
+test('aligned 10-minute blocks, disabled and 1x/2x/3x counts', () => {
+  const start = blockStart(1700000000000);
+  for (const n of [0,1,2,3]) {
+    const shots = planScreenshots(start,n,start,()=>0.5);
+    assert.equal(shots.length,n);
+    for (const at of shots) assert.ok(at>start && at<start+BLOCK_MS);
+    assert.equal(new Set(shots).size,n);
+  }
+});
+test('late starts skip earlier scheduled points rather than catching up',()=>{
+  assert.deepEqual(planScreenshots(0,3,450000,()=>0.5),[500000]);
+  assert.deepEqual(planScreenshots(0,1,599999,()=>0.5),[]);
+});
+test('employee override inheritance and global master disable',()=>{
+  const settings={screenshot_frequency:2,screenshots_enabled:true,blur_screenshots:true,notify_screenshots:true};
+  assert.equal(effectiveSettings(settings,{screenshot_frequency:3,blur_screenshots:false}).screenshot_frequency,3);
+  assert.equal(effectiveSettings(settings,{screenshot_frequency:0}).screenshots_enabled,false);
+  assert.equal(effectiveSettings(settings,{screenshot_frequency:null}).screenshot_frequency,2);
+  assert.equal(effectiveSettings({...settings,screenshots_enabled:false},{screenshot_frequency:3}).screenshot_frequency,0);
+});
+test('public configuration validates key type and HTTPS',()=>{
+  const env={SUPABASE_URL:'https://example.supabase.co/',SUPABASE_PUBLISHABLE_KEY:'sb_publishable_example'};
+  assert.deepEqual(publicConfig(env),{supabaseUrl:'https://example.supabase.co',supabaseAnonKey:'sb_publishable_example'});
+  for(const invalid of [{...env,SUPABASE_PUBLISHABLE_KEY:'sb_secret_no'},{...env,SUPABASE_URL:'http://example.com'},{...env,SUPABASE_URL:'https://example.com/path'},{}]) assert.throws(()=>publicConfig(invalid));
+  const jwt = role => 'header.'+Buffer.from(JSON.stringify({role})).toString('base64url')+'.signature';
+  assert.equal(publicConfig({SUPABASE_URL:env.SUPABASE_URL,SUPABASE_ANON_KEY:jwt('anon')}).supabaseAnonKey,jwt('anon'));
+  assert.throws(()=>publicConfig({SUPABASE_URL:env.SUPABASE_URL,SUPABASE_ANON_KEY:jwt('service_role')}));
+});
+test('offline queue persists, retries and syncs in order',async t=>{
+  let client=null, owner='employee1', sent=[];
+  const dir=testDir(t);
+  const q=new Outbox(dir,()=>client,log,()=>owner);
+  q.add({type:'insert',table:'time_entries',row:{id:'id1',user_id:owner}});
+  q.add({type:'insert',table:'screenshots',row:{id:'s1',user_id:owner}});
+  assert.equal(JSON.parse(readFileSync(path.join(dir,'outbox.json'))).length,2);
+  const restored=new Outbox(dir,()=>client,log,()=>owner);
+  client={from:table=>({insert:async row=>{sent.push([table,row.id]);return {error:null};}})};
+  await restored.flush();
+  assert.deepEqual(sent,[['time_entries','id1'],['screenshots','s1']]);
+  assert.equal(restored.pending,0);
+});
+test('a newer heartbeat is not lost while earlier write is in flight',async t=>{
+  let finish; const sent=[];
+  const client={from:()=>({update:patch=>({eq:()=>({select:()=>{sent.push(patch);return sent.length===1?new Promise(r=>{finish=r}):Promise.resolve({data:[{id:'e'}]});}})})})};
+  const q=new Outbox(testDir(t),()=>client,log,()=> 'employee1');
+  q.add({type:'update',table:'time_entries',id:'e',patch:{last_seen_at:1}},'hb');
+  q.add({type:'update',table:'time_entries',id:'e',patch:{ended_at:2}},'hb');
+  assert.equal(q.pending,2);
+  finish({data:[{id:'e'}]});
+  await idle(q);
+  assert.deepEqual(sent,[{last_seen_at:1},{ended_at:2}]);assert.equal(q.pending,0);
+});
+test('queue cannot send records using a different employee session',async t=>{
+  let owner='one', client=null; const sent=[];
+  const q=new Outbox(testDir(t),()=>client,log,()=>owner);
+  q.add({type:'insert',table:'time_entries',row:{id:'one',user_id:'one'}});
+  owner='two';q.add({type:'insert',table:'time_entries',row:{id:'two',user_id:'two'}});
+  client={from:()=>({insert:async row=>{sent.push(row.id);return {error:null};}})};
+  await q.flush();assert.deepEqual(sent,['two']);
+  owner='one';await q.flush();assert.deepEqual(sent,['two','one']);
+});
+test('temporary server error retains data and reports offline',async t=>{
+  const q=new Outbox(testDir(t),()=>({from:()=>({insert:async()=>({error:{message:'network timeout'}})})}),log,()=> 'one');
+  q.add({type:'insert',table:'time_entries',row:{id:'one'}});
+  await idle(q);assert.equal(q.pending,1);assert.equal(q.online,false);
+});
+test('server-rejected updates remain available for IT review',async t=>{
+  const q=new Outbox(testDir(t),()=>({from:()=>({update:()=>({eq:()=>({select:async()=>({data:[]})})})})}),log,()=> 'one');
+  q.add({type:'update',table:'time_entries',id:'unknown',patch:{}});
+  await idle(q);assert.equal(q.pending,0);assert.equal(q.failedCount,1);
+});
+test('screenshot waits for successful upload and metadata before clearing local bytes',async t=>{
+  const {writeFileSync,existsSync}=await import('node:fs');
+  const dir=testDir(t), file=path.join(dir,'shot.jpg');writeFileSync(file,'test bytes');
+  let online=false, sent=[];
+  const client={storage:{from:()=>({upload:async()=>{sent.push('upload');return online?{error:null}:{error:{message:'network timeout'}};}})},from:()=>({insert:async()=>{sent.push('metadata');return {error:null};}})};
+  const q=new Outbox(dir,()=>client,log,()=> 'one');
+  q.add({type:'screenshot',bucket:'screenshots',path:'one/test.jpg',file,row:{id:'s',user_id:'one',storage_path:'one/test.jpg'}});
+  await idle(q);assert.equal(q.pending,1);assert.ok(existsSync(file));assert.deepEqual(sent,['upload']);
+  online=true;await q.flush();assert.deepEqual(sent,['upload','upload','metadata']);assert.equal(q.pending,0);assert.ok(!existsSync(file));
+});

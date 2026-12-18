@@ -1,0 +1,13 @@
+import { publicConfig } from './config-lib.mjs';
+import { mkdirSync, rmSync, cpSync, writeFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
+import path from 'node:path';
+const dir = path.dirname(fileURLToPath(import.meta.url));
+const config = publicConfig();
+const dist = path.join(dir, 'dist');
+rmSync(dist, { recursive: true, force: true });
+mkdirSync(dist, { recursive: true });
+cpSync(path.join(dir, 'index.html'), path.join(dist, 'index.html'));
+cpSync(path.join(dir, 'vendor'), path.join(dist, 'vendor'), { recursive: true });
+writeFileSync(path.join(dist, 'config.js'), 'window.GATP_CONFIG = Object.freeze(' + JSON.stringify(config).replace(/</g, '\\u003c') + ');\n');
+console.log('Dashboard build ready.');

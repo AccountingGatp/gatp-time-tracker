@@ -1,0 +1,51 @@
+name: Build Desktop Tracker
+on:
+  workflow_dispatch:
+  push:
+    tags: ['v*']
+permissions:
+  contents: read
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - {os: windows-latest, arch: x64, artifact: tracker-Windows-x64}
+          - {os: macos-15, arch: arm64, artifact: tracker-macOS-arm64}
+          - {os: macos-15-intel, arch: x64, artifact: tracker-macOS-x64}
+    runs-on: ${{ matrix.os }}
+    env:
+      CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+    defaults:
+      run:
+        working-directory: tracker
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: tracker/package-lock.json
+      - name: Configure Supabase public client
+        env:
+          SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
+          SUPABASE_PUBLISHABLE_KEY: ${{ secrets.SUPABASE_PUBLISHABLE_KEY }}
+          SUPABASE_ANON_KEY: ${{ secrets.SUPABASE_ANON_KEY }}
+        run: node ../scripts/configure-tracker.mjs
+      - run: npm ci
+      - run: npm run check
+      - run: npm test
+      - name: Build Windows installer
+        if: runner.os == 'Windows'
+        run: npm run dist:win -- --publish never
+      - name: Build Mac installer
+        if: runner.os == 'macOS'
+        run: npx electron-builder --mac dmg --${{ matrix.arch }} --publish never
+      - uses: actions/upload-artifact@v4
+        with:
+          name: ${{ matrix.artifact }}
+          path: |
+            tracker/dist/*.exe
+            tracker/dist/*.dmg
+          if-no-files-found: error

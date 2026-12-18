@@ -1,0 +1,767 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GATP Time Tracker — Dashboard</title>
+<style>
+:root {
+  --page: #f6f7f9; --card: #fff; --ink: #191919; --ink2: #666; --line: #e5e7eb; --grid: #e7e7e7;
+  --brand: #1f6feb; --series: #257de0;
+  --good: #0aac23; --warn: #fbb315; --serious: #f18a59; --crit: #dc3c3d; --good-ink: #006c10;
+  font: 13px/1.45 -apple-system, "Segoe UI", system-ui, sans-serif; color: var(--ink);
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); }
+[hidden] { display: none !important; }
+button { font: inherit; cursor: pointer; }
+input, select, textarea { font: inherit; padding: 6px 9px; border: 1px solid #d5d9e0; border-radius: 7px; background: #fff; color: var(--ink); }
+textarea { width: 100%; min-height: 90px; resize: vertical; }
+.btn { border: 1px solid #d5d9e0; background: #fff; border-radius: 7px; padding: 6px 12px; }
+.btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 600; }
+.btn.danger { color: var(--crit); }
+.btn.small { padding: 3px 8px; font-size: 12px; }
+.link { background: none; border: 0; color: var(--brand); padding: 0; }
+.muted { color: var(--ink2); }
+.num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
+
+/* top bar */
+.top { display: flex; align-items: center; gap: 22px; background: #fff; border-bottom: 1px solid var(--line); padding: 0 22px; height: 54px; position: sticky; top: 0; z-index: 5; }
+.top .brand { font-weight: 700; font-size: 15px; display: flex; gap: 9px; align-items: center; }
+.top .brand i { width: 24px; height: 24px; border-radius: 7px; background: var(--brand); display: inline-block; }
+nav { display: flex; gap: 4px; height: 100%; }
+nav button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 0 12px; color: var(--ink2); font-weight: 600; }
+nav button.on { color: var(--ink); border-bottom-color: var(--brand); }
+.top .me { margin-left: auto; display: flex; gap: 14px; align-items: center; color: var(--ink2); }
+
+/* filters */
+.filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 14px 22px 0; }
+.filters label { display: flex; gap: 6px; align-items: center; color: var(--ink2); }
+main { padding: 14px 22px 40px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 14px; }
+.card h2 { font-size: 14px; margin: 0 0 12px; display: flex; align-items: center; gap: 10px; }
+.card h2 .spacer { flex: 1; }
+
+/* tiles */
+.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 14px; }
+.tile { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
+.tile small { color: var(--ink2); display: block; }
+.tile b { font-size: 24px; font-variant-numeric: tabular-nums; }
+
+/* tables */
+table { width: 100%; border-collapse: collapse; }
+th { text-align: left; font-weight: 600; color: var(--ink2); font-size: 12px; padding: 7px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; background: #fff; }
+td { padding: 7px 8px; border-bottom: 1px solid #f0f1f4; vertical-align: middle; }
+tr.click:hover td { background: #f5f8ff; cursor: pointer; }
+tr.sub td:first-child { padding-left: 28px; color: var(--ink2); }
+td.zero { color: #c3c7cf; }
+.scroll { overflow-x: auto; }
+
+/* activity badge: number + label, color is never alone */
+.act { display: inline-flex; align-items: center; gap: 5px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.act::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--c); }
+.act[data-l="High"] { --c: var(--good); } .act[data-l="Medium"] { --c: var(--warn); } .act[data-l="Low"] { --c: var(--crit); }
+.act small { color: var(--ink2); }
+
+/* bars (single series, one hue) */
+.barcell { width: 34%; }
+.bar { height: 10px; background: transparent; }
+.bar i { display: block; height: 100%; background: var(--series); border-radius: 0 4px 4px 0; min-width: 2px; }
+
+/* now working */
+.live { display: flex; flex-wrap: wrap; gap: 8px; }
+.live span { background: #eef8f0; border: 1px solid #cfe9d6; color: #14532d; border-radius: 20px; padding: 3px 10px; font-size: 12px; }
+.live span::before { content: "● "; color: var(--good); }
+
+/* screenshots */
+.hour { margin-bottom: 18px; }
+.hour h3 { font-size: 13px; margin: 0 0 8px; display: flex; gap: 10px; align-items: baseline; }
+.hour h3 small { color: var(--ink2); font-weight: 400; }
+.shots { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 12px; }
+.shot { border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: #fff; }
+.shot .img { aspect-ratio: 16/10; background: #eef0f4 center/cover no-repeat; cursor: zoom-in; display: flex; align-items: center; justify-content: center; color: var(--ink2); font-size: 12px; }
+.shot .img.gone { cursor: default; background: repeating-linear-gradient(45deg, #f3f4f6, #f3f4f6 8px, #eceef1 8px, #eceef1 16px); }
+.shot .meta { padding: 7px 9px; display: flex; justify-content: space-between; gap: 8px; font-size: 12px; }
+.shot .app { color: var(--ink2); font-size: 11px; padding: 0 9px 8px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.lightbox { position: fixed; inset: 0; background: rgba(10,12,16,.88); z-index: 20; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 10px; color: #fff; }
+.lightbox img { max-width: 94vw; max-height: 84vh; border-radius: 6px; }
+.lightbox .nav { display: flex; gap: 12px; align-items: center; }
+.lightbox button { background: #ffffff22; color: #fff; border: 0; border-radius: 7px; padding: 6px 14px; }
+
+/* detail drawer */
+.drawer { position: fixed; top: 0; right: 0; bottom: 0; width: min(760px, 96vw); background: #fff; box-shadow: -8px 0 30px rgba(0,0,0,.12); z-index: 10; overflow-y: auto; padding: 18px 22px; }
+.drawer h2 { margin: 0 0 4px; font-size: 17px; }
+.drawer .day { margin-top: 16px; }
+.drawer .day h3 { font-size: 13px; margin: 0 0 6px; display: flex; justify-content: space-between; }
+.overlay { position: fixed; inset: 0; background: rgba(0,0,0,.18); z-index: 9; }
+.form-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+
+/* auth */
+.auth { max-width: 380px; margin: 12vh auto; background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 26px; display: flex; flex-direction: column; gap: 10px; }
+.auth h1 { font-size: 18px; margin: 0 0 6px; }
+.auth input { width: 100%; padding: 9px 10px; }
+.msg { color: var(--crit); min-height: 18px; }
+.toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #191919; color: #fff; padding: 8px 16px; border-radius: 8px; z-index: 30; }
+.tag { font-size: 11px; border-radius: 10px; padding: 1px 7px; background: #eef0f4; color: var(--ink2); }
+.tag.manual { background: #fff4dd; color: #8a5a00; }
+.empty { color: var(--ink2); padding: 24px; text-align: center; }
+.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+@media (max-width: 1000px) { .tiles { grid-template-columns: repeat(2, 1fr); } .grid2 { grid-template-columns: 1fr; } }
+</style>
+</head>
+<body>
+
+<div id="app"></div>
+
+<script src="config.js"></script>
+<script src="vendor/supabase.js"></script>
+<script type="module">
+const { createClient } = window.supabase;
+
+// ======================================================= setup & auth
+const app = document.getElementById('app');
+const bridge = window.TRACKER_BRIDGE || null;
+const deployConfig = window.GATP_CONFIG || null;
+let cfg = bridge?.supabaseUrl ? bridge : deployConfig?.supabaseUrl ? deployConfig : (() => { try { return JSON.parse(localStorage.getItem('gatp-config') || 'null'); } catch { return null; } })();
+let sb = null, me = null, isAdmin = false, canAdmin = false;
+let people = [], clients = [], tasks = [], settings = {};
+
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const toast = t => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.append(d); setTimeout(() => d.remove(), 2600); };
+
+function setupScreen() {
+  app.innerHTML = `<div class="auth"><h1>Connect the dashboard</h1>
+    <p class="muted">Paste your Supabase project URL and anon key (Supabase → Project Settings → API).</p>
+    <input id="u" placeholder="https://xxxx.supabase.co"><input id="k" placeholder="anon public key">
+    <button class="btn primary" id="go">Continue</button></div>`;
+  document.getElementById('go').onclick = () => {
+    cfg = { supabaseUrl: document.getElementById('u').value.trim().replace(/\/+$/, ''), supabaseAnonKey: document.getElementById('k').value.trim() };
+    try {
+      const u = new URL(cfg.supabaseUrl);
+      const k = cfg.supabaseAnonKey;
+      let isPublic = /^sb_publishable_[A-Za-z0-9_-]+$/.test(k);
+      try { isPublic ||= k.split('.').length === 3 && JSON.parse(atob(k.split('.')[1].replace(/-/g,'+').replace(/_/g,'/'))).role === 'anon'; } catch {}
+      if (u.protocol !== 'https:' || u.username || u.password || u.pathname !== '/' || u.search || u.hash || !isPublic) throw Error();
+    } catch { cfg = null; return toast('Use the HTTPS project URL and the PUBLIC publishable or anon key.'); }
+    try { localStorage.setItem('gatp-config', JSON.stringify(cfg)); } catch {}
+    boot();
+  };
+}
+
+function loginScreen(msg = '') {
+  app.innerHTML = `<div class="auth"><h1>GATP Time Tracker</h1><p class="muted">Sign in with the same email and password you use in the tracker app.</p>
+    <input id="e" type="email" placeholder="Work email" autocomplete="username"><input id="p" type="password" placeholder="Password" autocomplete="current-password">
+    <div class="msg" id="m">${esc(msg)}</div><button class="btn primary" id="go">Sign in</button>
+    ${(bridge || deployConfig) ? '' : '<button class="link" id="reset" style="font-size:12px">Use a different Supabase project</button>'}</div>`;
+  const go = async () => {
+    document.getElementById('m').textContent = 'Signing in…';
+    const { error } = await sb.auth.signInWithPassword({ email: document.getElementById('e').value.trim(), password: document.getElementById('p').value });
+    if (error) document.getElementById('m').textContent = error.message === 'Invalid login credentials' ? 'Wrong email or password.' : error.message;
+    else start();
+  };
+  document.getElementById('go').onclick = go;
+  document.getElementById('p').onkeydown = e => { if (e.key === 'Enter') go(); };
+  const r = document.getElementById('reset'); if (r) r.onclick = () => { try { localStorage.removeItem('gatp-config'); } catch {} cfg = null; boot(); };
+}
+
+async function boot() {
+  if (!cfg?.supabaseUrl || !cfg?.supabaseAnonKey) return setupScreen();
+  sb = createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, { auth: { persistSession: !bridge, autoRefreshToken: true } });
+  if (bridge?.session) await sb.auth.setSession({ access_token: bridge.session.access_token, refresh_token: bridge.session.refresh_token });
+  const { data } = await sb.auth.getSession();
+  if (!data.session) return loginScreen();
+  start();
+}
+
+async function start() {
+  const { data: { user } } = await sb.auth.getUser();
+  if (!user) return loginScreen();
+  const { data: prof } = await sb.from('profiles').select('*').eq('id', user.id).maybeSingle();
+  if (!prof || !prof.active) { await sb.auth.signOut(); return loginScreen('Account unavailable or deactivated. Contact your administrator.'); }
+  me = prof;
+  isAdmin = ['admin', 'manager'].includes(me.role);
+  canAdmin = me.role === 'admin';
+  if (deployConfig && !bridge && !isAdmin) { await sb.auth.signOut(); return loginScreen('This web dashboard is for administrators and managers. Use the desktop app for your own timesheet.'); }
+  if (!canAdmin && ['team','clients','settings'].includes(F.tab)) F.tab = 'timesheets';
+  await loadRefs();
+  renderShell();
+}
+
+async function loadRefs() {
+  const [p, c, t, s] = await Promise.all([
+    sb.from('profiles').select('*').order('full_name'),
+    sb.from('clients').select('*').order('name'),
+    sb.from('tasks').select('*').order('name'),
+    sb.from('settings').select('*').eq('id', 1).maybeSingle(),
+  ]);
+  people = p.data || []; clients = c.data || []; tasks = t.data || []; settings = s.data || {};
+}
+
+// ======================================================= helpers
+const pad = n => String(n).padStart(2, '0');
+const dayKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+const parseDay = k => { const [y, m, d] = k.split('-').map(Number); return new Date(y, m - 1, d); };
+const addDays = (d, n) => { const x = new Date(d); x.setDate(x.getDate() + n); return x; };
+const hm = sec => { const m = Math.round((sec || 0) / 60); return `${Math.floor(m / 60)}:${pad(m % 60)}`; };
+const hrs = sec => ((sec || 0) / 3600).toFixed(2);
+const time = iso => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const dayLabel = d => d.toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' });
+const personName = id => people.find(p => p.id === id)?.full_name || people.find(p => p.id === id)?.email || '—';
+const clientName = id => clients.find(c => c.id === id)?.name || '(no client)';
+const taskName = id => tasks.find(t => t.id === id)?.name || '(no task)';
+const actLevel = p => p == null ? null : p >= 50 ? 'High' : p >= 20 ? 'Medium' : 'Low';
+const act = p => p == null ? '<span class="muted">–</span>' : `<span class="act" data-l="${actLevel(p)}" title="${actLevel(p)} activity">${p}% <small>${actLevel(p)}</small></span>`;
+
+// fetch every page (Supabase returns at most 1000 rows per request)
+async function fetchAll(build) {
+  const out = []; const size = 1000;
+  for (let from = 0; ; from += size) {
+    const { data, error } = await build().range(from, from + size - 1);
+    if (error) { toast(error.message); break; }
+    out.push(...data);
+    if (data.length < size) break;
+  }
+  return out;
+}
+
+function download(name, rows) {
+  const csv = rows.map(r => r.map(v => { const s = String(v ?? ''); return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s; }).join(',')).join('\r\n');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob(['﻿' + csv], { type: 'text/csv' }));
+  a.download = name; a.click();
+}
+
+// ======================================================= filters
+const F = { tab: 'timesheets', preset: 'this-week', from: null, to: null, person: '', client: '', group: 'client', shotPerson: '', shotDay: dayKey(new Date()) };
+function applyPreset() {
+  const t = new Date(); t.setHours(0, 0, 0, 0);
+  const mon = addDays(t, -((t.getDay() + 6) % 7));
+  const r = {
+    'today': [t, t], 'yesterday': [addDays(t, -1), addDays(t, -1)],
+    'this-week': [mon, addDays(mon, 6)], 'last-week': [addDays(mon, -7), addDays(mon, -1)],
+    'this-month': [new Date(t.getFullYear(), t.getMonth(), 1), new Date(t.getFullYear(), t.getMonth() + 1, 0)],
+    'last-month': [new Date(t.getFullYear(), t.getMonth() - 1, 1), new Date(t.getFullYear(), t.getMonth(), 0)],
+  }[F.preset];
+  if (r) { F.from = dayKey(r[0]); F.to = dayKey(r[1]); }
+}
+applyPreset();
+const rangeStart = () => parseDay(F.from).toISOString();
+const rangeEnd = () => addDays(parseDay(F.to), 1).toISOString();
+const rangeDays = () => { const out = []; for (let d = parseDay(F.from); d <= parseDay(F.to); d = addDays(d, 1)) out.push(dayKey(d)); return out; };
+
+// ======================================================= shell
+const TABS = [
+  ['timesheets', 'Timesheets'], ['reports', 'Reports'], ['screenshots', 'Screenshots'], ['apps', 'Apps & sites'],
+  ['team', 'Team', true], ['clients', 'Clients & tasks', true], ['settings', 'Settings', true],
+];
+
+function renderShell() {
+  app.innerHTML = `
+    <div class="top">
+      <div class="brand"><i></i>${esc(settings.company_name || 'GATP')} · Time</div>
+      <nav>${TABS.filter(t => !t[2] || canAdmin).map(([k, l]) => `<button data-tab="${k}" class="${F.tab === k ? 'on' : ''}">${l}</button>`).join('')}</nav>
+      <div class="me">${esc(me.full_name || me.email)} <button class="link" id="signout">Sign out</button></div>
+    </div>
+    <div class="filters" id="filters"></div>
+    <main id="main"></main>`;
+  app.querySelectorAll('nav button').forEach(b => b.onclick = () => { F.tab = b.dataset.tab; renderShell(); });
+  document.getElementById('signout').onclick = async () => { await sb.auth.signOut(); loginScreen(); };
+  renderFilters();
+  renderTab();
+}
+
+function renderFilters() {
+  const el = document.getElementById('filters');
+  const t = F.tab;
+  if (['team', 'clients', 'settings'].includes(t)) { el.innerHTML = ''; return; }
+  if (t === 'screenshots' && isAdmin && !F.shotPerson) F.shotPerson = F.person || people.find(p => p.active)?.id || '';
+  const cur = t === 'screenshots' ? F.shotPerson : F.person;
+  const personSel = isAdmin ? `<label>Person <select id="f-person">
+      ${t === 'screenshots' ? '' : '<option value="">Everyone</option>'}
+      ${people.filter(p => p.active || p.id === cur).map(p => `<option value="${p.id}" ${cur === p.id ? 'selected' : ''}>${esc(p.full_name || p.email)}</option>`).join('')}
+    </select></label>` : '';
+  if (t === 'screenshots') {
+    el.innerHTML = `${personSel}<label>Day <input type="date" id="f-day" value="${F.shotDay}"></label>
+      <button class="btn small" id="f-prev">‹ Previous day</button><button class="btn small" id="f-next">Next day ›</button>`;
+    document.getElementById('f-day').onchange = e => { F.shotDay = e.target.value; renderTab(); };
+    document.getElementById('f-prev').onclick = () => { F.shotDay = dayKey(addDays(parseDay(F.shotDay), -1)); renderFilters(); renderTab(); };
+    document.getElementById('f-next').onclick = () => { F.shotDay = dayKey(addDays(parseDay(F.shotDay), 1)); renderFilters(); renderTab(); };
+  } else {
+    el.innerHTML = `
+      <label>Dates <select id="f-preset">
+        ${[['today', 'Today'], ['yesterday', 'Yesterday'], ['this-week', 'This week'], ['last-week', 'Last week'], ['this-month', 'This month'], ['last-month', 'Last month'], ['custom', 'Custom']]
+          .map(([k, l]) => `<option value="${k}" ${F.preset === k ? 'selected' : ''}>${l}</option>`).join('')}
+      </select></label>
+      <input type="date" id="f-from" value="${F.from}"> – <input type="date" id="f-to" value="${F.to}">
+      ${personSel}
+      ${t === 'reports' ? `<label>Client <select id="f-client"><option value="">All clients</option>${clients.map(c => `<option value="${c.id}" ${String(F.client) === String(c.id) ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
+        <label>Group by <select id="f-group">${[['client', 'Client'], ['client-person', 'Client → person'], ['person', 'Person'], ['person-client', 'Person → client'], ['task', 'Task']].map(([k, l]) => `<option value="${k}" ${F.group === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}`;
+    document.getElementById('f-preset').onchange = e => { F.preset = e.target.value; applyPreset(); renderFilters(); renderTab(); };
+    document.getElementById('f-from').onchange = e => { F.from = e.target.value; F.preset = 'custom'; renderFilters(); renderTab(); };
+    document.getElementById('f-to').onchange = e => { F.to = e.target.value; F.preset = 'custom'; renderFilters(); renderTab(); };
+    const fc = document.getElementById('f-client'); if (fc) fc.onchange = e => { F.client = e.target.value; renderTab(); };
+    const fg = document.getElementById('f-group'); if (fg) fg.onchange = e => { F.group = e.target.value; renderTab(); };
+  }
+  const fp = document.getElementById('f-person');
+  if (fp) fp.onchange = e => { if (t === 'screenshots') F.shotPerson = e.target.value; else F.person = e.target.value; renderTab(); };
+}
+
+function renderTab() {
+  const main = document.getElementById('main');
+  main.innerHTML = '<div class="empty">Loading…</div>';
+  ({ timesheets, reports, screenshots, apps, team, clients: clientsTab, settings: settingsTab })[F.tab](main)
+    .catch(e => { main.innerHTML = `<div class="card msg">${esc(e.message)}</div>`; });
+}
+
+async function loadEntries() {
+  return fetchAll(() => {
+    let q = sb.from('v_time_entries').select('*').gte('started_at', rangeStart()).lt('started_at', rangeEnd()).order('started_at');
+    if (F.person) q = q.eq('user_id', F.person);
+    return q;
+  });
+}
+
+// ======================================================= Timesheets
+async function timesheets(main) {
+  const [entries, live] = await Promise.all([
+    loadEntries(),
+    isAdmin ? sb.from('v_time_entries').select('user_id, client_name, task_name, started_at, is_running').is('ended_at', null).then(r => (r.data || []).filter(e => e.is_running)) : [],
+  ]);
+  const days = rangeDays();
+  const showDays = days.length <= 31;
+  const byPerson = new Map();
+  for (const e of entries) {
+    const p = byPerson.get(e.user_id) || { id: e.user_id, name: e.full_name || e.email, days: {}, total: 0, actSec: 0, actWeighted: 0 };
+    const k = dayKey(new Date(e.started_at));
+    p.days[k] = (p.days[k] || 0) + e.seconds; p.total += e.seconds;
+    if (e.activity_pct != null) { p.actSec += e.seconds; p.actWeighted += e.activity_pct * e.seconds; }
+    byPerson.set(e.user_id, p);
+  }
+  // admins also see people with no time, so gaps stand out
+  if (isAdmin && !F.person) for (const p of people.filter(p => p.active)) if (!byPerson.has(p.id)) byPerson.set(p.id, { id: p.id, name: p.full_name || p.email, days: {}, total: 0, actSec: 0, actWeighted: 0 });
+  const rows = [...byPerson.values()].sort((a, b) => a.name.localeCompare(b.name));
+  const dayTotals = Object.fromEntries(days.map(d => [d, rows.reduce((a, r) => a + (r.days[d] || 0), 0)]));
+  const grand = rows.reduce((a, r) => a + r.total, 0);
+
+  main.innerHTML = `
+    ${isAdmin ? `<div class="card"><h2>Working now <span class="muted" style="font-weight:400">${live.length} of ${people.filter(p => p.active).length}</span></h2>
+      <div class="live">${live.length ? live.map(l => `<span>${esc(personName(l.user_id))} — ${esc(l.client_name || '')} · ${esc(l.task_name || '')} since ${time(l.started_at)}</span>`).join('') : '<span class="muted" style="background:none;border:0">Nobody is tracking right now.</span>'}</div></div>` : ''}
+    <div class="card"><h2>Timesheet <span class="muted" style="font-weight:400">click a person for their entries</span><span class="spacer"></span>
+      ${canAdmin ? '<button class="btn small" id="add-manual">+ Add time</button>' : ''}
+      <button class="btn small" id="csv">Download CSV</button></h2>
+      <div class="scroll"><table>
+        <thead><tr><th>Person</th>${showDays ? days.map(d => `<th class="num">${dayLabel(parseDay(d))}</th>`).join('') : ''}<th class="num">Total</th><th>Activity</th></tr></thead>
+        <tbody>${rows.map(r => `<tr class="click" data-id="${r.id}"><td>${esc(r.name)}</td>
+          ${showDays ? days.map(d => `<td class="num ${r.days[d] ? '' : 'zero'}">${r.days[d] ? hm(r.days[d]) : '–'}</td>`).join('') : ''}
+          <td class="num"><b>${hm(r.total)}</b></td><td>${act(r.actSec ? Math.round(r.actWeighted / r.actSec) : null)}</td></tr>`).join('')
+          || `<tr><td colspan="${days.length + 3}" class="empty">No time tracked in this period.</td></tr>`}</tbody>
+        ${rows.length > 1 ? `<tfoot><tr><td><b>Total</b></td>${showDays ? days.map(d => `<td class="num"><b>${dayTotals[d] ? hm(dayTotals[d]) : '–'}</b></td>`).join('') : ''}<td class="num"><b>${hm(grand)}</b></td><td></td></tr></tfoot>` : ''}
+      </table></div></div>`;
+  main.querySelectorAll('tr.click').forEach(tr => tr.onclick = () => openPerson(tr.dataset.id, entries.filter(e => e.user_id === tr.dataset.id)));
+  main.querySelector('#csv').onclick = () => download(`timesheet_${F.from}_to_${F.to}.csv`, [
+    ['Person', ...(showDays ? days : []), 'Total hours', 'Activity %'],
+    ...rows.map(r => [r.name, ...(showDays ? days.map(d => hrs(r.days[d])) : []), hrs(r.total), r.actSec ? Math.round(r.actWeighted / r.actSec) : '']),
+  ]);
+  const am = main.querySelector('#add-manual'); if (am) am.onclick = () => manualForm();
+}
+
+function drawer(html) {
+  closeDrawer();
+  const o = document.createElement('div'); o.className = 'overlay'; o.onclick = closeDrawer;
+  const d = document.createElement('div'); d.className = 'drawer'; d.innerHTML = html;
+  document.body.append(o, d);
+  document.addEventListener('keydown', escClose);
+  return d;
+}
+function closeDrawer() { document.querySelectorAll('.drawer,.overlay').forEach(x => x.remove()); document.removeEventListener('keydown', escClose); }
+function escClose(e) { if (e.key === 'Escape') closeDrawer(); }
+
+function openPerson(userId, entries) {
+  const byDay = new Map();
+  for (const e of entries) { const k = dayKey(new Date(e.started_at)); (byDay.get(k) || byDay.set(k, []).get(k)).push(e); }
+  const total = entries.reduce((a, e) => a + e.seconds, 0);
+  const d = drawer(`
+    <div style="display:flex;justify-content:space-between;align-items:start"><div><h2>${esc(personName(userId))}</h2>
+      <div class="muted">${dayLabel(parseDay(F.from))} – ${dayLabel(parseDay(F.to))} · ${hm(total)} tracked</div></div>
+      <button class="btn small" id="x">Close</button></div>
+    ${[...byDay.entries()].map(([k, list]) => `<div class="day"><h3><span>${dayLabel(parseDay(k))}</span><span>${hm(list.reduce((a, e) => a + e.seconds, 0))}</span></h3>
+      <table><tbody>${list.map(e => `<tr>
+        <td class="num" style="width:110px">${time(e.started_at)} – ${e.ended_at ? time(e.ended_at) : (e.is_running ? '<b style="color:var(--good-ink)">now</b>' : time(e.effective_end))}</td>
+        <td>${esc(e.client_name || '(no client)')}<div class="muted">${esc(e.task_name || '')}${e.note ? ' · ' + esc(e.note) : ''}</div></td>
+        <td class="num">${hm(e.seconds)}</td><td>${act(e.activity_pct)}</td>
+        <td>${e.source === 'manual' ? '<span class="tag manual">manual</span>' : ''}</td>
+        ${canAdmin ? `<td><button class="btn small danger" data-del="${e.id}">Delete</button></td>` : ''}
+      </tr>`).join('')}</tbody></table></div>`).join('') || '<div class="empty">No entries.</div>'}`);
+  d.querySelector('#x').onclick = closeDrawer;
+  d.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    if (!confirm('Delete this time entry? Its activity, apps and screenshots are deleted too.')) return;
+    const { data: shots } = await sb.from('screenshots').select('storage_path').eq('time_entry_id', b.dataset.del).not('storage_path', 'is', null);
+    if (shots?.length) await sb.storage.from('screenshots').remove(shots.map(s => s.storage_path));
+    const { error } = await sb.from('time_entries').delete().eq('id', b.dataset.del);
+    if (error) return toast(error.message);
+    toast('Entry deleted'); closeDrawer(); renderTab();
+  });
+}
+
+function manualForm() {
+  const today = dayKey(new Date());
+  const d = drawer(`<h2>Add time manually</h2><p class="muted">For calls, meetings or work done away from the computer. Marked as “manual” in reports.</p>
+    <div class="form-row"><label>Person <select id="m-p">${people.filter(p => p.active).map(p => `<option value="${p.id}" ${F.person === p.id ? 'selected' : ''}>${esc(p.full_name || p.email)}</option>`).join('')}</select></label></div>
+    <div class="form-row"><label>Client <select id="m-c">${clients.filter(c => c.active).map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></label>
+      <label>Task <select id="m-t"></select></label></div>
+    <div class="form-row"><label>Date <input type="date" id="m-d" value="${today}"></label>
+      <label>From <input type="time" id="m-s" value="09:00"></label><label>To <input type="time" id="m-e" value="10:00"></label></div>
+    <div class="form-row"><input id="m-n" placeholder="Note (optional)" style="flex:1"></div>
+    <div class="form-row"><button class="btn primary" id="m-save">Save</button><button class="btn" id="m-cancel">Cancel</button></div>`);
+  const fillTasks = () => { const c = Number(d.querySelector('#m-c').value); d.querySelector('#m-t').innerHTML = tasks.filter(t => t.active && (t.client_id == null || t.client_id === c)).map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join(''); };
+  d.querySelector('#m-c').onchange = fillTasks; fillTasks();
+  d.querySelector('#m-cancel').onclick = closeDrawer;
+  d.querySelector('#m-save').onclick = async () => {
+    const day = d.querySelector('#m-d').value;
+    const s = new Date(`${day}T${d.querySelector('#m-s').value}`), e = new Date(`${day}T${d.querySelector('#m-e').value}`);
+    if (!(e > s)) return toast('End time must be after start time');
+    const { error } = await sb.from('time_entries').insert({
+      user_id: d.querySelector('#m-p').value, client_id: Number(d.querySelector('#m-c').value), task_id: Number(d.querySelector('#m-t').value) || null,
+      started_at: s.toISOString(), ended_at: e.toISOString(), last_seen_at: e.toISOString(), note: d.querySelector('#m-n').value || null, source: 'manual',
+    });
+    if (error) return toast(error.message);
+    toast('Time added'); closeDrawer(); renderTab();
+  };
+}
+
+// ======================================================= Reports
+async function reports(main) {
+  let entries = await loadEntries();
+  if (F.client) entries = entries.filter(e => String(e.client_id) === String(F.client));
+  const total = entries.reduce((a, e) => a + e.seconds, 0);
+  const actRows = entries.filter(e => e.activity_pct != null);
+  const actSec = actRows.reduce((a, e) => a + e.seconds, 0);
+  const avgAct = actSec ? Math.round(actRows.reduce((a, e) => a + e.activity_pct * e.seconds, 0) / actSec) : null;
+
+  const keyOf = { client: e => e.client_name || '(no client)', person: e => e.full_name || e.email, task: e => e.task_name || '(no task)' };
+  const [outer, inner] = F.group.split('-');
+  const groups = new Map();
+  for (const e of entries) {
+    const k = keyOf[outer](e);
+    const g = groups.get(k) || { name: k, sec: 0, aSec: 0, aW: 0, subs: new Map() };
+    g.sec += e.seconds; if (e.activity_pct != null) { g.aSec += e.seconds; g.aW += e.activity_pct * e.seconds; }
+    if (inner) {
+      const sk = keyOf[inner](e);
+      const s = g.subs.get(sk) || { name: sk, sec: 0, aSec: 0, aW: 0 };
+      s.sec += e.seconds; if (e.activity_pct != null) { s.aSec += e.seconds; s.aW += e.activity_pct * e.seconds; }
+      g.subs.set(sk, s);
+    }
+    groups.set(k, g);
+  }
+  const list = [...groups.values()].sort((a, b) => b.sec - a.sec);
+  const max = Math.max(1, ...list.map(g => g.sec));
+  const avg = g => g.aSec ? Math.round(g.aW / g.aSec) : null;
+  const row = (g, sub) => `<tr class="${sub ? 'sub' : ''}"><td>${esc(g.name)}</td><td class="num">${hm(g.sec)}</td><td class="num">${hrs(g.sec)}</td>
+    <td class="num">${total ? Math.round(100 * g.sec / total) : 0}%</td><td>${act(avg(g))}</td>
+    <td class="barcell">${sub ? '' : `<div class="bar" title="${esc(g.name)}: ${hm(g.sec)} (${total ? Math.round(100 * g.sec / total) : 0}%)"><i style="width:${(100 * g.sec / max).toFixed(1)}%"></i></div>`}</td></tr>`;
+  const label = { client: 'Client', person: 'Person', task: 'Task' }[outer];
+
+  main.innerHTML = `
+    <div class="tiles">
+      <div class="tile"><small>Total time</small><b>${hm(total)}</b> <span class="muted">${hrs(total)} h</span></div>
+      <div class="tile"><small>Average activity</small><b>${avgAct == null ? '–' : avgAct + '%'}</b> ${avgAct == null ? '' : `<span class="muted">${actLevel(avgAct)}</span>`}</div>
+      <div class="tile"><small>People who tracked</small><b>${new Set(entries.map(e => e.user_id)).size}</b></div>
+      <div class="tile"><small>Clients worked on</small><b>${new Set(entries.map(e => e.client_id)).size}</b></div>
+    </div>
+    <div class="card"><h2>Time by ${label.toLowerCase()}${inner ? ' and ' + inner : ''}<span class="spacer"></span>
+      <button class="btn small" id="csv-sum">Download summary CSV</button><button class="btn small" id="csv-det">Download all entries CSV</button></h2>
+      <table><thead><tr><th>${label}</th><th class="num">Hours</th><th class="num">Decimal</th><th class="num">Share</th><th>Activity</th><th>Time</th></tr></thead>
+      <tbody>${list.map(g => row(g) + [...g.subs.values()].sort((a, b) => b.sec - a.sec).map(s => row(s, true)).join('')).join('') || '<tr><td colspan="6" class="empty">No time tracked in this period.</td></tr>'}</tbody></table></div>`;
+
+  main.querySelector('#csv-sum').onclick = () => download(`report_by_${F.group}_${F.from}_to_${F.to}.csv`, [
+    [label, ...(inner ? [{ client: 'Client', person: 'Person', task: 'Task' }[inner]] : []), 'Hours (decimal)', 'Activity %'],
+    ...list.flatMap(g => inner ? [...g.subs.values()].map(s => [g.name, s.name, hrs(s.sec), avg(s) ?? '']) : [[g.name, hrs(g.sec), avg(g) ?? '']]),
+  ]);
+  main.querySelector('#csv-det').onclick = () => download(`time_entries_${F.from}_to_${F.to}.csv`, [
+    ['Date', 'Person', 'Email', 'Client', 'Task', 'Start', 'End', 'Hours (decimal)', 'Activity %', 'Source', 'Note'],
+    ...entries.map(e => [dayKey(new Date(e.started_at)), e.full_name, e.email, e.client_name, e.task_name, time(e.started_at), time(e.effective_end), hrs(e.seconds), e.activity_pct ?? '', e.source, e.note]),
+  ]);
+}
+
+// ======================================================= Screenshots
+async function screenshots(main) {
+  const userId = isAdmin ? F.shotPerson : me.id;
+  if (!userId) { main.innerHTML = '<div class="empty">Choose a person.</div>'; return; }
+  const from = parseDay(F.shotDay), to = addDays(from, 1);
+  const [{ data: shots }, { data: slots }] = await Promise.all([
+    sb.from('screenshots').select('*').eq('user_id', userId).gte('taken_at', from.toISOString()).lt('taken_at', to.toISOString()).order('taken_at'),
+    sb.from('activity_slots').select('slot_start, tracked_seconds, active_seconds').eq('user_id', userId).gte('slot_start', from.toISOString()).lt('slot_start', to.toISOString()),
+  ]);
+  const paths = (shots || []).filter(s => s.storage_path).map(s => s.storage_path);
+  const urls = {};
+  for (let i = 0; i < paths.length; i += 100) {
+    const { data } = await sb.storage.from('screenshots').createSignedUrls(paths.slice(i, i + 100), 600);
+    for (const u of data || []) if (u.signedUrl) urls[u.path] = u.signedUrl;
+  }
+  const byHour = new Map();
+  for (const s of shots || []) { const h = new Date(s.taken_at).getHours(); (byHour.get(h) || byHour.set(h, []).get(h)).push(s); }
+  const hourStats = {};
+  for (const s of slots || []) { const h = new Date(s.slot_start).getHours(); const x = hourStats[h] || (hourStats[h] = { t: 0, a: 0 }); x.t += s.tracked_seconds; x.a += s.active_seconds; }
+  const dayT = Object.values(hourStats).reduce((a, x) => a + x.t, 0), dayA = Object.values(hourStats).reduce((a, x) => a + x.a, 0);
+  const ordered = (shots || []).filter(s => urls[s.storage_path]);
+
+  main.innerHTML = `<div class="card"><h2>${esc(personName(userId))} · ${dayLabel(from)}<span class="muted" style="font-weight:400">${hm(dayT)} tracked · ${(shots || []).length} screenshots</span><span class="spacer"></span>${act(dayT ? Math.round(100 * dayA / dayT) : null)}</h2>
+    ${[...byHour.keys()].sort((a, b) => a - b).map(h => {
+      const st = hourStats[h];
+      return `<div class="hour"><h3>${pad(h)}:00 – ${pad(h + 1)}:00 <small>${st ? hm(st.t) + ' tracked' : ''}</small> ${st && st.t ? act(Math.round(100 * st.a / st.t)) : ''}</h3>
+        <div class="shots">${byHour.get(h).map(s => {
+          const u = urls[s.storage_path];
+          return `<div class="shot"><div class="img ${u ? '' : 'gone'}" ${u ? `data-i="${ordered.indexOf(s)}" style="background-image:url('${u}')"` : ''}>${u ? '' : (s.deleted_by_user ? 'Deleted by user' : 'Removed (older than keep period)')}</div>
+            <div class="meta"><span>${time(s.taken_at)}${s.screen_index ? ` · screen ${s.screen_index + 1}` : ''}</span>${act(s.activity_pct)}</div>
+            <div class="app" title="${esc(s.app_name || '')}">${esc(s.app_name || '')}</div></div>`;
+        }).join('')}</div></div>`;
+    }).join('') || '<div class="empty">No screenshots for this day.</div>'}</div>`;
+
+  main.querySelectorAll('[data-i]').forEach(el => el.onclick = () => lightbox(ordered, urls, Number(el.dataset.i)));
+}
+
+function lightbox(list, urls, i) {
+  const box = document.createElement('div'); box.className = 'lightbox';
+  const draw = () => {
+    const s = list[i];
+    box.innerHTML = `<img src="${urls[s.storage_path]}" alt=""><div class="nav"><button id="lp">‹</button>
+      <span>${time(s.taken_at)} · ${s.activity_pct ?? '–'}% activity${s.app_name ? ' · ' + esc(s.app_name) : ''} · ${i + 1} of ${list.length}</span>
+      <button id="ln">›</button><button id="lc">Close (Esc)</button></div>`;
+    box.querySelector('#lp').onclick = () => { if (i > 0) { i--; draw(); } };
+    box.querySelector('#ln').onclick = () => { if (i < list.length - 1) { i++; draw(); } };
+    box.querySelector('#lc').onclick = close;
+  };
+  const key = e => { if (e.key === 'Escape') close(); if (e.key === 'ArrowLeft' && i > 0) { i--; draw(); } if (e.key === 'ArrowRight' && i < list.length - 1) { i++; draw(); } };
+  const close = () => { box.remove(); document.removeEventListener('keydown', key); };
+  document.addEventListener('keydown', key);
+  document.body.append(box); draw();
+}
+
+// ======================================================= Apps & sites
+async function apps(main) {
+  const { data, error } = await sb.rpc('app_usage_summary', { p_from: rangeStart(), p_to: rangeEnd(), p_user: F.person || (isAdmin ? null : me.id) });
+  if (error) throw error;
+  const rows = data || [];
+  const byApp = new Map();
+  for (const r of rows) {
+    const a = byApp.get(r.app_name) || { name: r.app_name, sec: 0, users: new Set() };
+    a.sec += Number(r.seconds); a.users.add(r.user_id); byApp.set(r.app_name, a);
+  }
+  const appList = [...byApp.values()].sort((a, b) => b.sec - a.sec);
+  const total = appList.reduce((a, x) => a + x.sec, 0);
+  const max = Math.max(1, ...appList.map(a => a.sec));
+  const titles = new Map();
+  for (const r of rows) {
+    const k = `${r.app_name}\u0000${r.url || r.window_title || ''}`;
+    const t = titles.get(k) || { app: r.app_name, title: r.url || r.window_title || '(no title)', sec: 0 };
+    t.sec += Number(r.seconds); titles.set(k, t);
+  }
+  const titleList = [...titles.values()].sort((a, b) => b.sec - a.sec).slice(0, 150);
+
+  main.innerHTML = `<div class="grid2">
+    <div class="card"><h2>Apps used<span class="spacer"></span><button class="btn small" id="csv">Download CSV</button></h2>
+      <table><thead><tr><th>App</th>${!F.person && isAdmin ? '<th class="num">People</th>' : ''}<th class="num">Time</th><th class="num">Share</th><th>Time</th></tr></thead>
+      <tbody>${appList.map(a => `<tr><td>${esc(a.name)}</td>${!F.person && isAdmin ? `<td class="num">${a.users.size}</td>` : ''}<td class="num">${hm(a.sec)}</td>
+        <td class="num">${total ? Math.round(100 * a.sec / total) : 0}%</td>
+        <td class="barcell"><div class="bar" title="${esc(a.name)}: ${hm(a.sec)}"><i style="width:${(100 * a.sec / max).toFixed(1)}%"></i></div></td></tr>`).join('')
+        || '<tr><td colspan="5" class="empty">No app data in this period.</td></tr>'}</tbody></table></div>
+    <div class="card"><h2>Top windows and websites</h2>
+      <table><thead><tr><th>App</th><th>Window title / website</th><th class="num">Time</th></tr></thead>
+      <tbody>${titleList.map(t => `<tr><td class="muted" style="white-space:nowrap">${esc(t.app)}</td><td style="word-break:break-word">${esc(t.title)}</td><td class="num">${hm(t.sec)}</td></tr>`).join('')
+        || '<tr><td colspan="3" class="empty">No data.</td></tr>'}</tbody></table></div></div>`;
+  main.querySelector('#csv').onclick = () => download(`apps_${F.from}_to_${F.to}.csv`, [
+    ['Person', 'App', 'Window title', 'Website', 'Hours (decimal)'],
+    ...rows.map(r => [personName(r.user_id), r.app_name, r.window_title, r.url, hrs(Number(r.seconds))]),
+  ]);
+}
+
+// ======================================================= Team (admin)
+async function team(main) {
+  const { data: invites } = await sb.from('allowed_emails').select('*').order('email');
+  await loadRefs();
+  const byEmail = new Map(people.map(p => [p.email.toLowerCase(), p]));
+  const rows = [
+    ...people.map(p => ({ kind: 'member', ...p })),
+    ...(invites || []).filter(i => !byEmail.has(i.email.toLowerCase())).map(i => ({ kind: 'invite', email: i.email, full_name: i.full_name, role: i.role })),
+  ].sort((a, b) => (a.full_name || a.email).localeCompare(b.full_name || b.email));
+
+  main.innerHTML = `<div class="grid2">
+    <div class="card"><h2>Team <span class="muted" style="font-weight:400">${people.filter(p => p.active).length} active · ${rows.filter(r => r.kind === 'invite').length} invited, not signed up yet</span></h2>
+      <table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th></th></tr></thead><tbody>
+      ${rows.map(r => `<tr><td>${esc(r.full_name || '')}</td><td>${esc(r.email)}</td>
+        <td><select data-role="${esc(r.kind === 'member' ? r.id : r.email)}" data-kind="${r.kind}" ${r.kind === 'member' && r.id === me.id ? 'disabled' : ''}>
+          ${['member', 'manager', 'admin'].map(x => `<option ${r.role === x ? 'selected' : ''}>${x}</option>`).join('')}</select></td>
+        <td>${r.kind === 'invite' ? '<span class="tag">Invited</span>' : r.active ? '<span class="tag" style="background:#e8f5ec;color:#14532d">Active</span>' : '<span class="tag">Deactivated</span>'}</td>
+        <td>${r.kind === 'member' ? `<button class="btn small" data-track="${r.id}">Tracking</button> ` : ''}${r.kind === 'invite' ? `<button class="btn small danger" data-uninvite="${esc(r.email)}">Remove</button>`
+          : r.id === me.id ? '' : `<button class="btn small" data-active="${r.id}" data-on="${r.active ? 0 : 1}">${r.active ? 'Deactivate' : 'Reactivate'}</button>`}</td></tr>`).join('')}
+      </tbody></table></div>
+    <div class="card"><h2>Invite people</h2>
+      <p class="muted">One person per line: <b>Name, email</b>. They then open the tracker app, enter that email, choose a password and click “Create my account”.</p>
+      <textarea id="inv" placeholder="Sunil Kumar, sunil@gatpsolutions.com&#10;Eshwar Rao, eshwar@gatpsolutions.com"></textarea>
+      <div class="form-row"><label>Role <select id="inv-role"><option>member</option><option>manager</option><option>admin</option></select></label>
+        <button class="btn primary" id="inv-go">Invite</button></div>
+      <p class="muted" style="font-size:12px">Managers have read-only reporting access to the entire team. Administrators manage people, time, clients and tracking settings.</p></div></div>`;
+
+  main.querySelector('#inv-go').onclick = async () => {
+    const role = main.querySelector('#inv-role').value;
+    const list = main.querySelector('#inv').value.split('\n').map(l => l.trim()).filter(Boolean).map(l => {
+      const email = (l.match(/[^\s,<>;]+@[^\s,<>;]+/) || [])[0];
+      const name = l.replace(email || '', '').replace(/[,<>;]/g, ' ').trim();
+      return email && { email: email.toLowerCase(), full_name: name || null, role };
+    }).filter(Boolean);
+    if (!list.length) return toast('No email addresses found');
+    const { error } = await sb.from('allowed_emails').upsert(list, { onConflict: 'email' });
+    if (error) return toast(error.message);
+    toast(`${list.length} invited`); renderTab();
+  };
+  main.querySelectorAll('[data-role]').forEach(s => s.onchange = async () => {
+    const q = s.dataset.kind === 'member' ? sb.from('profiles').update({ role: s.value }).eq('id', s.dataset.role) : sb.from('allowed_emails').update({ role: s.value }).eq('email', s.dataset.role);
+    const { error } = await q; toast(error ? error.message : 'Role updated');
+  });
+  main.querySelectorAll('[data-active]').forEach(b => b.onclick = async () => {
+    const { error } = await sb.from('profiles').update({ active: b.dataset.on === '1' }).eq('id', b.dataset.active);
+    if (error) return toast(error.message); renderTab();
+  });
+  main.querySelectorAll('[data-track]').forEach(b => b.onclick = () => employeeTracking(people.find(p => p.id === b.dataset.track)));
+  main.querySelectorAll('[data-uninvite]').forEach(b => b.onclick = async () => {
+    const { error } = await sb.from('allowed_emails').delete().eq('email', b.dataset.uninvite);
+    if (error) return toast(error.message); renderTab();
+  });
+}
+
+function employeeTracking(p) {
+  if (!p || !canAdmin) return;
+  const choices = (value, opts) => [['','Inherit company setting'], ...opts].map(([v,label]) =>
+    `<option value="${v}" ${String(value ?? '') === String(v) ? 'selected' : ''}>${label}</option>`).join('');
+  const bools = [[true,'On'],[false,'Off']];
+  const fields = [
+    ['blur_screenshots','Blur screenshots'],
+    ['notify_screenshots','Capture notifications'],
+    ['capture_all_monitors','Capture all monitors'],
+    ['app_usage_enabled','Application names'],
+    ['website_usage_enabled','Website domain (if supported)']
+  ];
+  const d = drawer(`<h2>Tracking settings · ${esc(p.full_name || p.email)}</h2>
+    <p class="muted">Changes apply on the next settings refresh. Company-wide screenshot disable always takes priority.</p>
+    <label>Screenshot frequency <select id="u-frequency">${choices(p.screenshot_frequency,[[0,'Disabled'],[1,'1x / 10 min'],[2,'2x / 10 min'],[3,'3x / 10 min']])}</select></label>
+    ${fields.map(([k,label]) => `<div class="form-row"><label>${label} <select id="u-${k}">${choices(p[k],bools)}</select></label></div>`).join('')}
+    <div class="form-row"><label>Idle threshold (minutes) <input type="number" id="u-idle" min="1" max="60" value="${p.idle_minutes ?? ''}" placeholder="Inherit"></label></div>
+    <div class="form-row"><button class="btn primary" id="u-save">Save</button><button class="btn" id="u-cancel">Cancel</button></div>`);
+  d.querySelector('#u-cancel').onclick = closeDrawer;
+  d.querySelector('#u-save').onclick = async () => {
+    const frequency = d.querySelector('#u-frequency').value;
+    const idle = d.querySelector('#u-idle').value;
+    if (idle !== '' && (!Number.isInteger(Number(idle)) || Number(idle) < 1 || Number(idle) > 60)) return toast('Choose a valid idle threshold.');
+    const patch = { screenshot_frequency: frequency === '' ? null : Number(frequency), idle_minutes: idle === '' ? null : Number(idle) };
+    for (const [k] of fields) {
+      const v = d.querySelector('#u-' + k).value;
+      patch[k] = v === '' ? null : v === 'true';
+    }
+    const { error } = await sb.from('profiles').update(patch).eq('id',p.id);
+    if (error) return toast(error.message);
+    closeDrawer(); toast('Tracking settings saved'); renderTab();
+  };
+}
+
+// ======================================================= Clients & tasks (admin)
+async function clientsTab(main) {
+  await loadRefs();
+  const general = tasks.filter(t => t.client_id == null);
+  main.innerHTML = `<div class="grid2">
+    <div class="card"><h2>Clients <span class="muted" style="font-weight:400">${clients.filter(c => c.active).length} active</span></h2>
+      <div class="form-row"><textarea id="new-clients" style="min-height:60px" placeholder="Add clients, one per line"></textarea></div>
+      <div class="form-row"><button class="btn primary" id="add-clients">Add clients</button></div>
+      <table><tbody>${clients.map(c => `<tr><td>${c.active ? esc(c.name) : `<span class="muted">${esc(c.name)}</span>`}</td>
+        <td class="num"><button class="btn small" data-rename-client="${c.id}">Rename</button> <button class="btn small" data-toggle-client="${c.id}" data-on="${c.active ? 0 : 1}">${c.active ? 'Archive' : 'Restore'}</button></td></tr>`).join('') || '<tr><td class="empty">No clients yet.</td></tr>'}</tbody></table></div>
+    <div class="card"><h2>Tasks</h2>
+      <p class="muted">General tasks appear for every client. Add client-only tasks when a client needs its own list.</p>
+      <div class="form-row"><input id="new-task" placeholder="Task name" style="flex:1"><select id="new-task-client"><option value="">General (all clients)</option>${clients.filter(c => c.active).map(c => `<option value="${c.id}">${esc(c.name)} only</option>`).join('')}</select>
+        <button class="btn primary" id="add-task">Add</button></div>
+      <table><thead><tr><th>Task</th><th>Used for</th><th></th></tr></thead><tbody>
+      ${[...general, ...tasks.filter(t => t.client_id != null)].map(t => `<tr><td>${t.active ? esc(t.name) : `<span class="muted">${esc(t.name)}</span>`}</td>
+        <td class="muted">${t.client_id == null ? 'All clients' : esc(clientName(t.client_id))}</td>
+        <td class="num"><button class="btn small" data-toggle-task="${t.id}" data-on="${t.active ? 0 : 1}">${t.active ? 'Archive' : 'Restore'}</button></td></tr>`).join('')}</tbody></table></div></div>`;
+
+  main.querySelector('#add-clients').onclick = async () => {
+    const names = [...new Set(main.querySelector('#new-clients').value.split('\n').map(s => s.trim()).filter(Boolean))];
+    if (!names.length) return;
+    const { error } = await sb.from('clients').upsert(names.map(name => ({ name })), { onConflict: 'name', ignoreDuplicates: true });
+    if (error) return toast(error.message); toast(`${names.length} added`); renderTab();
+  };
+  main.querySelector('#add-task').onclick = async () => {
+    const name = main.querySelector('#new-task').value.trim(); if (!name) return;
+    const cid = main.querySelector('#new-task-client').value;
+    const { error } = await sb.from('tasks').insert({ name, client_id: cid ? Number(cid) : null });
+    if (error) return toast(error.code === '23505' ? 'That task already exists' : error.message); renderTab();
+  };
+  main.querySelectorAll('[data-toggle-client]').forEach(b => b.onclick = async () => {
+    await sb.from('clients').update({ active: b.dataset.on === '1' }).eq('id', b.dataset.toggleClient); renderTab();
+  });
+  main.querySelectorAll('[data-rename-client]').forEach(b => b.onclick = async () => {
+    const c = clients.find(x => String(x.id) === b.dataset.renameClient);
+    const name = prompt('New name', c.name); if (!name || name === c.name) return;
+    const { error } = await sb.from('clients').update({ name: name.trim() }).eq('id', c.id); if (error) toast(error.message); renderTab();
+  });
+  main.querySelectorAll('[data-toggle-task]').forEach(b => b.onclick = async () => {
+    await sb.from('tasks').update({ active: b.dataset.on === '1' }).eq('id', b.dataset.toggleTask); renderTab();
+  });
+}
+
+// ======================================================= Settings (admin)
+async function settingsTab(main) {
+  await loadRefs();
+  const s = settings;
+  const { count } = await sb.from('screenshots').select('id', { count: 'exact', head: true }).not('storage_path', 'is', null);
+  const estGb = ((count || 0) * 90 / 1024 / 1024).toFixed(2);
+  main.innerHTML = `<div class="grid2"><div class="card"><h2>Tracking settings</h2>
+    <p class="muted">Connected trackers refresh settings approximately every minute. Frequency changes apply at the next 10-minute boundary.</p>
+    <div class="form-row"><label><input type="checkbox" id="s-on" ${s.screenshots_enabled ? 'checked' : ''}> Take screenshots</label></div>
+    <div class="form-row"><label>Random screenshots per 10 minutes <select id="s-frequency">${[0,1,2,3].map(n => `<option value="${n}" ${s.screenshot_frequency === n ? 'selected' : ''}>${n ? n + 'x' : 'Disabled'}</option>`).join('')}</select></label></div>
+    <div class="form-row"><label><input type="checkbox" id="s-blur" ${s.blur_screenshots ? 'checked' : ''}> Blur screenshots (shows activity without readable client data)</label></div>
+    <div class="form-row"><label><input type="checkbox" id="s-notify" ${s.notify_screenshots ? 'checked' : ''}> Notify employee when captured</label></div>
+    <div class="form-row"><label><input type="checkbox" id="s-monitors" ${s.capture_all_monitors ? 'checked' : ''}> Capture all monitors</label></div>
+    <div class="form-row"><label><input type="checkbox" id="s-apps" ${s.app_usage_enabled ? 'checked' : ''}> Collect active application name</label></div>
+    <div class="form-row"><label><input type="checkbox" id="s-sites" ${s.website_usage_enabled ? 'checked' : ''}> Collect supported website domains (requires app usage)</label></div>
+    <p class="muted">No capture while idle or locked. No actual keystrokes, click content, window titles or full website addresses are collected in this version. Per-employee settings are under Team → Tracking.</p>
+    <div class="form-row"><label>Ask about idle time after <input type="number" id="s-idle" min="1" max="60" value="${s.idle_minutes}" style="width:70px"> minutes without keyboard or mouse</label></div>
+    <div class="form-row"><label>Keep screenshots for <input type="number" id="s-keep" min="1" max="365" value="${s.screenshot_keep_days}" style="width:70px"> days</label></div>
+    <div class="form-row"><label>Company name <input id="s-name" value="${esc(s.company_name)}"></label></div>
+    <div class="form-row"><button class="btn primary" id="s-save">Save settings</button></div></div>
+    <div class="card"><h2>Screenshot storage</h2>
+      <p>${(count || 0).toLocaleString()} screenshots stored · about <b>${estGb} GB</b>.</p>
+      <p class="muted">Supabase’s free plan includes 1 GB of file storage; the Pro plan includes 100 GB. Run the clean-up regularly (for example every Monday) to delete screenshots older than ${s.screenshot_keep_days} days. Time, activity and app records are kept.</p>
+      <div class="form-row"><button class="btn danger" id="s-clean">Delete screenshots older than ${s.screenshot_keep_days} days</button><span id="s-prog" class="muted"></span></div></div></div>`;
+
+  main.querySelector('#s-save').onclick = async () => {
+    if (!main.querySelector('#s-idle').checkValidity() || !main.querySelector('#s-keep').checkValidity()) return toast('Enter valid idle and retention values.');
+    const { error } = await sb.from('settings').update({
+      screenshots_enabled: main.querySelector('#s-on').checked, screenshot_frequency: Number(main.querySelector('#s-frequency').value),
+      notify_screenshots: main.querySelector('#s-notify').checked, capture_all_monitors: main.querySelector('#s-monitors').checked, app_usage_enabled: main.querySelector('#s-apps').checked, website_usage_enabled: main.querySelector('#s-sites').checked,
+      blur_screenshots: main.querySelector('#s-blur').checked, idle_minutes: Number(main.querySelector('#s-idle').value) || 5,
+      screenshot_keep_days: Number(main.querySelector('#s-keep').value) || 30, company_name: main.querySelector('#s-name').value.trim() || 'GATP Solutions',
+    }).eq('id', 1);
+    toast(error ? error.message : 'Settings saved'); if (!error) renderShell();
+  };
+  main.querySelector('#s-clean').onclick = async () => {
+    if (!confirm(`Delete all screenshot images older than ${s.screenshot_keep_days} days? This cannot be undone.`)) return;
+    const cutoff = addDays(new Date(), -s.screenshot_keep_days).toISOString();
+    const prog = main.querySelector('#s-prog');
+    let done = 0;
+    for (;;) {
+      const { data, error } = await sb.from('screenshots').select('id, storage_path').lt('taken_at', cutoff).not('storage_path', 'is', null).limit(200);
+      if (error) { toast(error.message); break; }
+      if (!data.length) break;
+      const { error: e2 } = await sb.storage.from('screenshots').remove(data.map(d => d.storage_path));
+      if (e2) { toast(e2.message); break; }
+      const { error: e3 } = await sb.from('screenshots').update({ storage_path: null }).in('id', data.map(d => d.id));
+      if (e3) { toast(e3.message); break; }
+      done += data.length; prog.textContent = `${done.toLocaleString()} deleted…`;
+    }
+    prog.textContent = `Done: ${done.toLocaleString()} screenshots deleted.`;
+  };
+}
+
+boot();
+</script>
+</body>
+</html>

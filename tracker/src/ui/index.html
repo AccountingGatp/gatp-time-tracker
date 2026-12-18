@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
+<title>GATP Time Tracker</title>
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+
+<!-- First run without a built-in Supabase project -->
+<section id="v-setup" class="view" hidden>
+  <div class="brand"><div class="logo"></div><div><b>GATP Time Tracker</b><small>One-time setup</small></div></div>
+  <p class="muted">Paste the project address and public publishable or anon key your manager gave you.</p>
+  <p class="msg" id="cfg-error"></p>
+  <label>Project URL<input id="cfg-url" placeholder="https://xxxx.supabase.co"></label>
+  <label>Anon key<input id="cfg-key" placeholder="eyJhbGci…"></label>
+  <button class="primary" id="cfg-save">Save</button>
+</section>
+
+<!-- Sign in -->
+<section id="v-login" class="view" hidden>
+  <div class="brand"><div class="logo"></div><div><b>GATP Time Tracker</b><small id="login-company"></small></div></div>
+  <label>Work email<input id="email" type="email" autocomplete="username"></label>
+  <label>Password<input id="password" type="password" autocomplete="current-password"></label>
+  <p id="login-msg" class="msg"></p>
+  <button class="primary" id="btn-signin">Sign in</button>
+  <button class="link" id="btn-signup">First time? Create my account with this email and password</button>
+  <p class="fineprint">While your timer runs, this app records your working time, keyboard/mouse activity level (never what you type), the active application and, if enabled and supported, website domain, and automatic screenshots at your configured frequency (up to three random capture times per 10 minutes). Screenshot capture is skipped when idle or locked. Nothing is recorded when the timer is stopped.</p>
+</section>
+
+<!-- Main -->
+<section id="v-main" class="view" hidden>
+  <header>
+    <div>
+      <b id="who"></b>
+      <small id="today">Today 0:00</small>
+    </div>
+    <span id="sync" class="pill"></span>
+  </header>
+
+  <div id="perm" class="banner" hidden>
+    Screenshots need permission. <button class="link" id="btn-perm">Open System Settings</button>
+    <small>Turn on <b>GATP Time Tracker</b> under Screen Recording, then reopen the app.</small>
+  </div>
+  <div id="err" class="banner err" hidden></div>
+
+  <div class="timer-card" id="timer-card">
+    <div class="clock" id="clock">0:00:00</div>
+    <div class="now" id="now-label">Timer stopped</div>
+    <button class="go" id="btn-go">Start</button>
+    <div class="activity" id="activity-row" hidden>
+      <span>Activity this 10 min</span>
+      <div class="bar"><i id="activity-bar"></i></div>
+      <b id="activity-pct">0%</b>
+    </div>
+  </div>
+
+  <label>Client
+    <select id="client"></select>
+  </label>
+  <label>Task
+    <select id="task"></select>
+  </label>
+  <label><span>Note <span class="muted">(optional)</span></span>
+    <input id="note" maxlength="200" placeholder="What are you working on?">
+  </label>
+
+  <p id="tracking-status" class="fineprint"></p>
+  <div class="shot" id="shot" hidden>
+    <img id="shot-img" alt="">
+    <div>
+      <small>Last screenshot</small>
+      <b id="shot-time"></b>
+      <button class="link danger" id="btn-delshot">Delete</button>
+    </div>
+  </div>
+
+  <footer>
+    <button class="link" id="btn-dash">My timesheet</button>
+    <label class="check"><input type="checkbox" id="autolaunch"> Open at login</label>
+    <span class="spacer"></span>
+    <button class="link" id="btn-signout">Sign out</button>
+  </footer>
+  <small class="version" id="version"></small>
+</section>
+
+<script src="ui.js"></script>
+</body>
+</html>
