@@ -148,19 +148,70 @@ function setupScreen() {
   };
 }
 
-function loginScreen(msg = '') {
-  app.innerHTML = `<div class="auth"><h1>GATP Time Tracker</h1><p class="muted">Sign in with the same email and password you use in the tracker app.</p>
-    <input id="e" type="email" placeholder="Work email" autocomplete="username"><input id="p" type="password" placeholder="Password" autocomplete="current-password">
-    <div class="msg" id="m">${esc(msg)}</div><button class="btn primary" id="go">Sign in</button>
+function loginScreen(msg = '', registering = false, initialEmail = '') {
+  const canRegister = !bridge && !!deployConfig;
+  app.innerHTML = `<div class="auth"><h1>GATP Time Tracker</h1>
+    <p class="muted">${registering ? 'Create your account with an invited work email. You may need to verify your email before signing in.' : 'Sign in with the same email and password you use in the tracker app.'}</p>
+    <label for="e">Work email</label>
+    <input id="e" type="email" placeholder="Work email" autocomplete="username" required value="${esc(initialEmail)}">
+    <label for="p">Password</label>
+    <input id="p" type="password" placeholder="${registering ? 'Choose at least 8 characters' : 'Password'}" autocomplete="${registering ? 'new-password' : 'current-password'}" required>
+    ${registering ? '<label for="p2">Confirm password</label><input id="p2" type="password" autocomplete="new-password" placeholder="Enter password again" required>' : ''}
+    <div class="msg" id="m" role="status" aria-live="polite">${esc(msg)}</div>
+    <button class="btn primary" id="go">${registering ? 'Create my account' : 'Sign in'}</button>
+    ${canRegister ? `<button class="link" id="toggle">${registering ? 'Already registered? Sign in' : 'First time? Create my account'}</button>` : ''}
     ${(bridge || deployConfig) ? '' : '<button class="link" id="reset" style="font-size:12px">Use a different Supabase project</button>'}</div>`;
+  const emailInput = document.getElementById('e');
+  const passwordInput = document.getElementById('p');
+  const button = document.getElementById('go');
+  const note = document.getElementById('m');
+  const toggle = document.getElementById('toggle');
+  if (toggle) toggle.onclick = () => loginScreen('', !registering, emailInput.value.trim());
   const go = async () => {
-    document.getElementById('m').textContent = 'Signing in…';
-    const { error } = await sb.auth.signInWithPassword({ email: document.getElementById('e').value.trim(), password: document.getElementById('p').value });
-    if (error) document.getElementById('m').textContent = error.message === 'Invalid login credentials' ? 'Wrong email or password.' : error.message;
-    else start();
+    if (button.disabled) return;
+    const email = emailInput.value.trim().toLowerCase(), password = passwordInput.value;
+    if (!email || !emailInput.checkValidity() || !password) { note.textContent = 'Enter a valid work email and password.'; return; }
+    if (registering && password.length < 8) { note.textContent = 'Choose a password of at least 8 characters.'; return; }
+    if (registering && password !== document.getElementById('p2').value) { note.textContent = 'Passwords do not match.'; return; }
+    button.disabled = true;
+    if (toggle) toggle.disabled = true;
+    note.textContent = registering ? 'Creating your account…' : 'Signing in…';
+    try {
+      if (registering) {
+        const { data, error } = await sb.auth.signUp({
+          email, password,
+          options: { emailRedirectTo: window.location.origin + '/' }
+        });
+        if (error) {
+          note.textContent = /database error|not been invited/i.test(error.message)
+            ? 'This email is not authorized to create an account. Contact your administrator.' : error.message;
+          return;
+        }
+        if (data.session) {
+          await sb.auth.signOut({ scope: 'local' });
+          loginScreen('Account created. You can now sign in.', false, email);
+        } else {
+          loginScreen('Check your email for a confirmation link. After verifying, return here and sign in with your chosen password.', false, email);
+        }
+      } else {
+        const { error } = await sb.auth.signInWithPassword({ email, password });
+        if (error) {
+          note.textContent = error.message === 'Invalid login credentials'
+            ? 'Wrong email or password. If you have not registered yet, choose “First time? Create my account”.' : error.message;
+        } else {
+          await start();
+        }
+      }
+    } catch {
+      note.textContent = 'Unable to connect. Check your internet connection and try again.';
+    } finally {
+      button.disabled = false;
+      if (toggle) toggle.disabled = false;
+    }
   };
-  document.getElementById('go').onclick = go;
-  document.getElementById('p').onkeydown = e => { if (e.key === 'Enter') go(); };
+  button.onclick = go;
+  passwordInput.onkeydown = e => { if (e.key === 'Enter' && !registering) go(); };
+  if (registering) document.getElementById('p2').onkeydown = e => { if (e.key === 'Enter') go(); };
   const r = document.getElementById('reset'); if (r) r.onclick = () => { try { localStorage.removeItem('gatp-config'); } catch {} cfg = null; boot(); };
 }
 
