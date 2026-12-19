@@ -1,6 +1,8 @@
 const $ = id => document.getElementById(id);
 let S = null;            // last state from the main process
 let editingNote = false;
+let displayedIdle = null;
+let idleBusy = false;
 
 const fmt = sec => {
   sec = Math.max(0, Math.round(sec || 0));
@@ -31,6 +33,7 @@ const escapeHtml = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': 
 
 function render(s) {
   S = s;
+  renderIdleReview(s.user ? s.idleReview : null);
   if (!s.configured) return show('setup');
   if (!s.user) {
     $('login-company').textContent = s.company || '';
@@ -64,16 +67,19 @@ function render(s) {
   if (!editingNote) $('note').value = s.running ? s.running.note : (s.selection.note || '');
 
   const r = s.running;
+  const pending=s.idleReview;
   $('timer-card').classList.toggle('running', !!r);
-  $('clock').textContent = fmt(r ? r.seconds : 0);
+  $('timer-card').classList.toggle('paused', !!pending);
+  $('clock').textContent = fmt(r ? r.seconds : pending ? pending.seconds : 0);
   $('now-label').textContent = r
-    ? (s.idle != null ? `Idle for ${s.idle} min…`
-       : `${nameOf(s.clients,r.clientId)}${r.taskId&&s.taskSelectionEnabled?' · '+nameOf(s.tasks,r.taskId):''}`)
-    : (clientId ? nameOf(s.clients,clientId) : 'Select a project in expanded view');
+    ? `${nameOf(s.clients,r.clientId)}${r.taskId&&s.taskSelectionEnabled?' · '+nameOf(s.tasks,r.taskId):''}`
+    : pending ? 'Idle time (not added)' : (clientId ? nameOf(s.clients,clientId) : 'Select a project in expanded view');
   const go = $('btn-go');
-  go.textContent = r ? 'Stop' : 'Start';
+  go.textContent = r ? 'Stop' : pending ? 'Paused' : 'Start';
   go.classList.toggle('stop', !!r);
-  go.disabled = !r && (!s.canTrack || !($('client').value && (!s.taskSelectionEnabled || $('task').value)));
+  go.classList.toggle('paused', !!pending);
+  go.disabled = !!pending || (!r && (!s.canTrack || !($('client').value && (!s.taskSelectionEnabled || $('task').value))));
+  $('client').disabled=!!pending; $('task').disabled=!!pending; $('note').disabled=!!pending;
   $('activity-row').hidden = !r;
   const pct = s.slotActivity ?? 0;
   $('activity-pct').textContent = s.slotActivity == null ? '–' : `${pct}%`;
@@ -81,6 +87,40 @@ function render(s) {
   $('activity-bar').style.background = pct >= 50 ? 'var(--go)' : pct >= 20 ? '#e0a100' : 'var(--stop)';
 }
 const nameOf = (list, id) => list.find(x => x.id === id)?.name || '—';
+
+function renderIdleReview(review) {
+  const ready=!!review?.ready;
+  $('idle-overlay').hidden=!ready;
+  $('v-main').inert=ready;
+  if(!ready){displayedIdle=null;return;}
+  $('idle-duration').textContent=fmt(review.seconds);
+  $('idle-project').textContent=review.project||'';
+  if(displayedIdle!==review.id){
+    displayedIdle=review.id;
+    $('idle-discard').checked=true;$('idle-keep').checked=false;
+    $('idle-error').hidden=true;
+    $('idle-discard').focus?.();
+  }
+  $('idle-stop').disabled=idleBusy;
+  $('idle-resume').disabled=idleBusy;
+}
+
+async function decideIdle(action) {
+  if(idleBusy||!S?.idleReview?.ready)return;
+  idleBusy=true;$('idle-stop').disabled=true;$('idle-resume').disabled=true;
+  $('idle-error').hidden=true;
+  try {
+    const res=await window.tracker.resolveIdle({keep:$('idle-keep').checked===true,action});
+    if(res?.error){
+      if(S?.idleReview?.ready){$('idle-error').textContent=res.error;$('idle-error').hidden=false;}
+      else alert(res.error);
+    }
+  }catch{ $('idle-error').textContent='Could not save your choice. Please try again.';$('idle-error').hidden=false; }
+  finally{idleBusy=false;$('idle-stop').disabled=false;$('idle-resume').disabled=false;}
+}
+$('idle-stop').onclick=()=>decideIdle('stop');
+$('idle-resume').onclick=()=>decideIdle('resume');
+
 
 // ---- events
 $('cfg-save').onclick = async () => { try { const r = await window.tracker.saveConfig({supabaseUrl: $('cfg-url').value, supabaseAnonKey: $('cfg-key').value}); $('cfg-error').textContent = r.error || ''; } catch { $('cfg-error').textContent = 'Enter a valid HTTPS project URL and public key.'; } };

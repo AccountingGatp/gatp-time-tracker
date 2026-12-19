@@ -1,4 +1,4 @@
-# GATP Time Tracker v1.6.0
+# GATP Time Tracker v1.7.0
 
 An Electron time tracker (Windows/macOS) and web dashboard for the GATP team.
 
@@ -21,3 +21,7 @@ Project selection is required. Task selection and work notes default to off and 
 ## Compact desktop tracker
 
 Use the minus button inside the tracker header to keep the compact timer visible. Expand with the square button or maximize the window to change projects or use enabled task/work-note fields. Normal OS minimize hides the window without stopping the timer. Restore to the compact view. Dashboard access, launch preferences, tracking disclosure and sign-out are available from the expanded tracker menu and system tray. Routine sync badges and screenshot previews are no longer shown; permission or actual tracking errors remain visible.
+
+## Idle review and manual activity
+
+After 10 minutes without input (or a configured per-person threshold), the timer closes at the last input, then counts an unrecorded idle interval locally. On return, choose Keep (0% activity) or Discard, followed by Stop or Resume. Resume starts a new timer at the decision time; no screenshots or app usage are collected during the paused interval. Lock, sleep, shutdown and app closure are excluded. Kept idle and admin-added manual time appear as inactive timeline cards; both reduce weighted overall activity. Select a project in Timesheets or Reports to prefill Add time.

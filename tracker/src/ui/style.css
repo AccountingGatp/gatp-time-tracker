@@ -55,3 +55,27 @@ header small { color: var(--muted); }
 .activity { display: flex; align-items: center; gap: 8px; margin-top: 12px; font-size: 11px; color: var(--muted); }
 .bar { flex: 1; height: 6px; background: #eef0f4; border-radius: 4px; overflow: hidden; }
 .bar i { display: block; height: 100%; width: 0; background: var(--go); transition: width .5s; }
+
+
+.timer-card.paused { border-color:#e8c987; background:#fffcf5; }
+.go.paused { background:#c28a23; opacity:1; cursor:default; }
+.idle-overlay { position:fixed; inset:0; z-index:10; display:flex; align-items:center; justify-content:center; padding:12px; background:#f4f6f8; overflow:auto; }
+.idle-dialog { width:100%; max-width:410px; max-height:100%; overflow:auto; background:#fff; border:1px solid var(--line); border-radius:15px; padding:16px; box-shadow:0 9px 28px #1d24331a; }
+.idle-heading { display:flex; align-items:flex-start; gap:10px; }
+.idle-icon { display:grid; place-items:center; width:35px; height:35px; flex:none; background:#fff0d3; color:#a66b0b; border-radius:10px; font-size:19px; font-weight:700; }
+.idle-heading h2 { font-size:18px; margin:0 0 4px; line-height:1.25; }
+.idle-heading p { color:var(--muted); margin:0; font-size:12px; }
+.idle-summary { display:flex; flex-direction:column; align-items:center; gap:2px; padding:11px; margin:12px 0; background:#f7f8fb; border:1px solid var(--line); border-radius:10px; }
+.idle-summary span,.idle-summary small { color:var(--muted); font-size:11px; }
+.idle-summary b { font-size:28px; line-height:1.2; font-variant-numeric:tabular-nums; }
+.idle-choices { border:0; padding:0; margin:0; display:grid; gap:7px; min-width:0; }
+.idle-choices legend { font-weight:700; font-size:13px; padding:0 0 7px; }
+.idle-option { display:flex; flex-direction:row; align-items:flex-start; gap:9px; padding:9px; border:1px solid var(--line); border-radius:9px; cursor:pointer; }
+.idle-option:has(input:checked) { border-color:#80aefb; background:#f0f6ff; }
+.idle-option input { margin:2px 0 0; accent-color:var(--brand); }
+.idle-option span { display:grid; gap:3px; }
+.idle-option small { font-size:11px; font-weight:400; color:var(--muted); }
+.idle-note { color:var(--muted); margin:10px 0; font-size:11px; }
+.idle-actions { display:grid; grid-template-columns:1fr 1fr; gap:9px; }
+.secondary { background:#fff; color:var(--ink); border:1px solid #cbd1dc; border-radius:8px; padding:10px; font-weight:600; }
+.idle-actions button:disabled { opacity:.55; cursor:wait; }

@@ -17,6 +17,7 @@ declare
   task_entry uuid := gen_random_uuid();
   entry uuid := gen_random_uuid();
   manual uuid := gen_random_uuid();
+  kept_idle uuid := gen_random_uuid();
   running uuid := gen_random_uuid();
   shot uuid := gen_random_uuid();
   slot bigint;
@@ -103,6 +104,25 @@ begin
     values(employee,entry,now()-interval '2 hours','test',30);
   update public.activity_slots set tracked_seconds=90,active_seconds=60 where id=slot;
   update public.time_entries set ended_at=now()-interval '1 hour',last_seen_at=now()-interval '1 hour' where id=entry;
+  insert into public.time_entries(id,user_id,idle_parent_id,started_at,ended_at,last_seen_at,source)
+    values(kept_idle,employee,entry,now()-interval '1 hour',now()-interval '40 minutes',now()-interval '40 minutes','idle');
+  if not exists(select 1 from public.v_time_entries where id=kept_idle and activity_pct=0 and seconds=1200 and client_id=project) then
+    raise exception 'Kept idle time should be 20 minutes with zero activity and original project';end if;
+  denied:=false;
+  begin insert into public.time_entries(user_id,idle_parent_id,started_at,ended_at,last_seen_at,source)
+    values(employee,entry,now()-interval '1 hour',now()-interval '30 minutes',now()-interval '30 minutes','idle');
+  exception when others then denied:=true;end;
+  if not denied then raise exception 'Duplicate kept idle interval accepted';end if;
+  denied:=false;
+  begin insert into public.time_entries(user_id,idle_parent_id,started_at,ended_at,last_seen_at,source)
+    values(other_employee,entry,now()-interval '1 hour',now()-interval '40 minutes',now()-interval '40 minutes','idle');
+  exception when others then denied:=true;end;
+  if not denied then raise exception 'Cross-account idle entry accepted';end if;
+  denied:=false;
+  begin insert into public.activity_slots(user_id,time_entry_id,slot_start,tracked_seconds,active_seconds)
+    values(employee,kept_idle,now()-interval '1 hour',600,500);
+  exception when others then denied:=true;end;
+  if not denied then raise exception 'Inactive activity was fabricated';end if;
   denied:=false;
   begin update public.time_entries set started_at=now()-interval '3 hours' where id=entry;
   exception when others then denied:=true;end;
@@ -135,6 +155,7 @@ begin
   if not exists(select 1 from public.time_entry_audit where entry_id=entry and action='correction' and reason='Test correction') then raise exception 'Correction audit missing';end if;
   insert into public.time_entries(id,user_id,started_at,ended_at,source,correction_reason)
     values(manual,employee,now()-interval '5 hours',now()-interval '4 hours','manual','Test manual');
+  if not exists(select 1 from public.v_time_entries where id=manual and activity_pct=0 and seconds=3600) then raise exception 'Manual time must be counted at zero percent'; end if;
   if not exists(select 1 from public.time_entry_audit where entry_id=manual and action='manual_add') then raise exception 'Manual audit missing';end if;
   update public.settings set task_selection_enabled=true,work_notes_enabled=true where id=1;
   execute 'reset role';
@@ -173,4 +194,4 @@ begin
   execute 'reset role';
 end $$;
 rollback;
-select 'PASS: project-only tracking, admin task/note settings, Google-only access (password and OTP denied), verified Google company signup, employee isolation, immutable activity and screenshots, admin time corrections and audit, deactivation' as result;
+select 'PASS: idle retention, 0% manual and idle activity, project-only tracking, admin task/note settings, Google-only access (password and OTP denied), verified Google company signup, employee isolation, immutable activity and screenshots, admin time corrections and audit, deactivation' as result;

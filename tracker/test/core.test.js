@@ -184,3 +184,61 @@ test('desktop renderer shows timer-only compact mode and project fields in expan
   assert.equal(elements['entry-fields'].hidden,false);assert.equal(elements['task-field'].hidden,false);assert.equal(elements['note-field'].hidden,false);
   render({...state,user:null});assert.equal(elements['v-login'].hidden,false);assert.equal(elements['v-main'].hidden,true);
 });
+
+test('idle review backdates pause to last input and excludes decision delay',async()=>{
+  const {idleThresholdSeconds,makeIdleReview,reviewEnd,idleDecision}=await import('../src/idle-review.js');
+  assert.equal(idleThresholdSeconds(10),600);
+  const run={id:'parent',owner:'employee',startedAt:1000,clientId:5,taskId:null};
+  const review=makeIdleReview(run,701000,600,'idle-id');
+  assert.equal(review.since,101000);
+  assert.equal(review.returnedAt,null);
+  assert.equal(idleDecision(review,true,'resume',1001000),null);
+  review.returnedAt=reviewEnd(review,1001000,1);
+  assert.equal(review.returnedAt,1000000);
+  for(const action of ['stop','resume']){
+    const discarded=idleDecision(review,false,action,1060000);
+    assert.equal(discarded.row,null);
+    assert.equal(discarded.resume,action==='resume');
+    const kept=idleDecision(review,true,action,1060000);
+    assert.equal(kept.resume,action==='resume');
+    assert.equal(kept.row.source,'idle');
+    assert.equal(kept.row.idle_parent_id,'parent');
+    assert.equal(new Date(kept.row.started_at).getTime(),101000);
+    assert.equal(new Date(kept.row.ended_at).getTime(),1000000);
+    assert.equal(kept.selection.clientId,5);
+  }
+  review.cutoff=850000;
+  assert.equal(reviewEnd(review,1001000,1),850000);
+});
+
+test('idle interval crossing midnight contributes only the part in the selected day',async()=>{
+  const {overlapSeconds,localDayBounds}=await import('../src/idle-review.js');
+  const [start,end]=localDayBounds(new Date(2026,11,19,12).getTime());
+  assert.equal(overlapSeconds(start-600000,start+300000,start,end),300);
+  assert.equal(overlapSeconds(end-600000,end+300000,start,end),600);
+});
+
+test('idle review renderer requires radio choice and both stop/resume use selected value',async()=>{
+  const {readFileSync}=await import('node:fs');
+  const {runInNewContext}=await import('node:vm');
+  const html=readFileSync(new URL('../src/ui/index.html',import.meta.url),'utf8'),js=readFileSync(new URL('../src/ui/ui.js',import.meta.url),'utf8');
+  const elements=Object.fromEntries([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],{hidden:false,value:'',dataset:{},style:{},classList:{toggle(){}},setAttribute(){},focus(){},textContent:'',innerHTML:''}]));
+  let render;const choices=[];
+  const tracker={onState:fn=>render=fn,getState(){},resolveIdle:async choice=>{choices.push(choice);return {ok:true};}};
+  runInNewContext(js,{document:{getElementById:id=>elements[id]},window:{tracker},alert(){},console});
+  const state={configured:true,user:{email:'employee@gatpsolutions.com'},profile:{full_name:'Employee'},clients:[{id:1,name:'Project A'}],tasks:[],selection:{clientId:1},todaySeconds:1800,canTrack:true,running:null};
+  render({...state,idleReview:{id:'idle1',seconds:600,ready:false,project:'Project A'}});
+  assert.equal(elements['idle-overlay'].hidden,true);assert.equal(elements['btn-go'].disabled,true);
+  assert.equal(elements['today'].textContent,'Today 0:30');
+  render({...state,idleReview:{id:'idle1',seconds:1200,ready:true,project:'Project A'}});
+  assert.equal(elements['idle-overlay'].hidden,false);assert.equal(elements['idle-discard'].checked,true);
+  assert.equal(elements['idle-duration'].textContent,'0:20:00');
+  await elements['idle-stop'].onclick();
+  assert.equal(choices[0].keep,false);assert.equal(choices[0].action,'stop');
+  elements['idle-keep'].checked=true;elements['idle-discard'].checked=false;
+  render({...state,idleReview:{id:'idle1',seconds:1200,ready:true,project:'Project A'}});
+  assert.equal(elements['idle-keep'].checked,true,'periodic state refresh must not reset radio selection');
+  await elements['idle-resume'].onclick();
+  assert.equal(choices[1].keep,true);assert.equal(choices[1].action,'resume');
+  render({...state,idleReview:null});assert.equal(elements['idle-overlay'].hidden,true);
+});

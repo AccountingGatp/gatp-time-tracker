@@ -17,6 +17,7 @@ import {AUTH_PROTOCOL, AUTH_CALLBACK, googleQuery, isWorkEmail, parseGoogleCallb
 import { blockStart, planScreenshots, effectiveSettings } from './screenshot-schedule.js';
 import { normalizeSelection, validSelection } from './tracking-selection.js';
 import { trackerWindowLayout } from './window-layout.js';
+import { idleThresholdSeconds,makeIdleReview,reviewEnd,idleDecision,overlapSeconds,localDayBounds } from './idle-review.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isMac = process.platform === 'darwin';
@@ -84,17 +85,19 @@ const saved = readJson(stateFile, {});
 const state = {
   user: null,                 // { id, email }
   profile: null,              // { full_name, role }
-  settings: { screenshot_frequency: 0, screenshots_enabled: false, blur_screenshots: true, notify_screenshots: true, capture_all_monitors: true, app_usage_enabled: false, website_usage_enabled: false, idle_minutes: 5, task_selection_enabled: false, work_notes_enabled: false, company_name: 'GATP Solutions' },
+  settings: { screenshot_frequency: 0, screenshots_enabled: false, blur_screenshots: true, notify_screenshots: true, capture_all_monitors: true, app_usage_enabled: false, website_usage_enabled: false, idle_minutes: 10, task_selection_enabled: false, work_notes_enabled: false, company_name: 'GATP Solutions' },
   screenshotPlan: null, settingsLoaded: false, locked: false,
   clients: [],
   tasks: [],
   selection: saved.selection || { clientId: null, taskId: null, note: '' },
   running: null,              // { id, clientId, taskId, note, startedAt }
   slot: null,                 // current 10-minute block
-  idle: { since: null, prompting: false },
+  idleReview: null,            // paused interval, excluded until explicit keep
+  resolvingIdle: false,
   lastShot: null,             // { id, path, file, thumb, takenAt, deleted }
   todayServerSeconds: 0,
-  todayLocal: {},             // entry id -> seconds tracked this session
+  todayLocal: {},             // entry id -> {start,end} in this session
+  todayDay: null,
   autoLaunch: saved.autoLaunch !== false,
   error: null,
   lastTickAt: Date.now(),
@@ -106,6 +109,7 @@ function persist() {
     autoLaunch: state.autoLaunch,
     googleAutoStarted: saved.googleAutoStarted === true,
     running: state.running,
+    idleReview: state.idleReview,
     lastTickAt: state.lastTickAt,
     owner: state.user?.id || saved.owner || null,
     screenshotPlan: state.screenshotPlan,
@@ -122,10 +126,13 @@ let compactMode = false;
 let appliedLayout = '';
 let lastSignedIn = false;
 let settingLayout = false;
+let reviewOnTop=false;
 
 function syncWindowLayout() {
   if (!win || win.isDestroyed()) return;
   const signedIn = !!state.user;
+  const reviewing=signedIn&&state.idleReview?.returnedAt!=null;
+  if(reviewing!==reviewOnTop){reviewOnTop=reviewing;win.setAlwaysOnTop(reviewing);}
   if (signedIn !== lastSignedIn) {
     compactMode = false;
     lastSignedIn = signedIn;
@@ -135,6 +142,7 @@ function syncWindowLayout() {
     signedIn, compact:compactMode,
     taskSelection:state.settings.task_selection_enabled === true,
     workNotes:state.settings.work_notes_enabled === true,
+    reviewingIdle: reviewing,
   });
   const signature = `${signedIn}:${layout.compact}:${layout.width}:${layout.height}`;
   if (signature === appliedLayout || settingLayout || win.isMaximized() || win.isMinimized()) return;
@@ -143,7 +151,7 @@ function syncWindowLayout() {
 }
 
 function setCompactMode(value) {
-  if (!win || win.isDestroyed() || !state.user) return;
+  if (!win || win.isDestroyed() || !state.user || state.idleReview?.returnedAt != null) return;
   settingLayout = true;
   compactMode = value === true;
   if (win.isMaximized() && compactMode) win.unmaximize();
@@ -203,12 +211,12 @@ function updateTray() {
   if (!tray) return;
   const r = state.running;
   tray.setImage(trayImage(!!r));
-  const label = r ? `Tracking: ${clientName(r.clientId)}${r.taskId?' — '+taskName(r.taskId):''}` : 'Timer stopped';
+  const label = r ? `Tracking: ${clientName(r.clientId)}${r.taskId?' — '+taskName(r.taskId):''}` : state.idleReview ? 'Timer paused — idle review' : 'Timer stopped';
   tray.setToolTip(`GATP Time Tracker\n${label}`);
   tray.setContextMenu(Menu.buildFromTemplate([
     { label, enabled: false },
     { type: 'separator' },
-    r ? { label: 'Stop timer', click: () => stopTimer() }
+    state.idleReview ? { label:'Review idle time',click:showWindow } : r ? { label: 'Stop timer', click: () => stopTimer() }
       : { label: 'Start timer', enabled: !!(state.user && state.settingsLoaded && validSelection(state.selection,state.settings,state.clients,state.tasks)), click: () => startTimer(state.selection) },
     { label: 'Open tracker', click: showWindow },
     { label: 'Compact timer', enabled: !!state.user, click: () => {showWindow();setCompactMode(true);} },
@@ -231,7 +239,9 @@ function sendState() {
   const r = state.running;
   const now = Date.now();
   const runningSec = r ? Math.max(0, Math.round((now - r.startedAt) / 1000)) : 0;
-  const localSec = Object.entries(state.todayLocal).reduce((a, [id, s]) => a + (r && id === r.id ? 0 : s), 0);
+  const [dayFrom,dayTo]=localDayBounds(now);
+  const localSec=Object.entries(state.todayLocal).reduce((a,[id,v])=>a+(r&&id===r.id?0:overlapSeconds(v.start,v.end,dayFrom,dayTo)),0);
+  const review=state.idleReview;
   win.webContents.send('state', {
     compact: compactMode && !!state.user,
     configured: !!supabase,
@@ -243,9 +253,9 @@ function sendState() {
     taskSelectionEnabled: state.settings.task_selection_enabled === true,
     workNotesEnabled: state.settings.work_notes_enabled === true,
     running: r && { ...r, seconds: runningSec },
-    todaySeconds: state.todayServerSeconds + localSec + runningSec,
+    todaySeconds: (state.todayDay===dayFrom?state.todayServerSeconds:0)+localSec+(r?overlapSeconds(r.startedAt,now,dayFrom,dayTo):0),
     slotActivity: state.slot && state.slot.tracked > 0 ? Math.round(100 * state.slot.active / state.slot.tracked) : null,
-    idle: state.idle.since ? Math.round((now - state.idle.since) / 60000) : null,
+    idleReview: review && { id:review.id, seconds:Math.round((Math.min(review.returnedAt??now,review.cutoff??now)-review.since)/1000), ready:review.returnedAt!=null, project:clientName(review.selection.clientId) },
     screenshotsEnabled: state.settings.screenshots_enabled,
     screenshotFrequency: state.settings.screenshot_frequency,
     canTrack: state.profile?.active === true && state.settingsLoaded,
@@ -269,11 +279,14 @@ async function afterSignIn(user) {
   state.profile = null; state.settingsLoaded = false;
   state.screenshotPlan = saved.owner === user.id && saved.screenshotPlan?.start === blockStart(Date.now()) ? saved.screenshotPlan : null;
   state.lastShot = saved.owner === user.id ? (saved.lastShot || null) : null;
-  state.todayLocal = {}; state.todayServerSeconds = 0;
+  state.todayLocal = {}; state.todayServerSeconds = 0; state.todayDay=null;
+  state.idleReview = saved.owner===user.id && saved.idleReview?.owner===user.id ? saved.idleReview : null;
+  if(state.idleReview?.returnedAt==null && state.idleReview) state.idleReview.cutoff=Math.min(state.idleReview.cutoff??Infinity,Math.max(state.idleReview.since,saved.lastTickAt||state.idleReview.since));
   state.error = null;
   await loadReferenceData();
   if (state.profile?.active !== true) { sendState(); return; }
   recoverUnfinished();
+  if(state.idleReview?.choice) await resolveIdle({...state.idleReview.choice,action:'stop'},true);
   await refreshToday();
   outbox.flush();
   updateTray();
@@ -291,7 +304,7 @@ async function loadReferenceData() {
   ]);
   if (state.user?.id !== owner) return;
   if (!p.error && !p.data) {
-    state.running=null;state.slot=null;state.idle={since:null,prompting:false};persist();updateTray();
+    state.running=null;state.slot=null;state.idleReview=null;persist();updateTray();
     if (dashWin && !dashWin.isDestroyed()) dashWin.destroy();
     await supabase.auth.signOut({scope:'local'}).catch(()=>{});
     state.user=null;state.profile=null;state.settingsLoaded=false;state.settings.screenshots_enabled=false;
@@ -316,7 +329,7 @@ async function loadReferenceData() {
   else state.tasks = readJson(path.join(dataDir, 'tasks-cache.json'), state.tasks);
   if (state.profile && state.profile.active === false) {
     state.error = 'Your account has been deactivated. Please contact your manager.';
-    if (state.running) { state.running=null;state.slot=null;state.idle={since:null,prompting:false};persist();updateTray(); }
+    if (state.running || state.idleReview) { state.running=null;state.slot=null;state.idleReview=null;persist();updateTray(); }
     if (dashWin && !dashWin.isDestroyed()) dashWin.destroy();
     state.settingsLoaded=false;state.settings.screenshots_enabled=false;sendState();
   } else if (state.settingsLoaded) state.error = null;
@@ -324,13 +337,16 @@ async function loadReferenceData() {
 
 async function refreshToday() {
   if (!state.user) return;
-  const owner = state.user.id;
-  const start = new Date(); start.setHours(0, 0, 0, 0);
-  const { data, error } = await supabase.from('v_time_entries')
-    .select('id, seconds').eq('user_id', state.user.id).gte('started_at', start.toISOString());
-  if (error || !data || state.user?.id !== owner) return;
-  // count server entries except the ones this session is already counting itself
-  state.todayServerSeconds = data.filter(e => !(e.id in state.todayLocal)).reduce((a, e) => a + (e.seconds || 0), 0);
+  const owner=state.user.id;
+  const [from,to]=localDayBounds();
+  const {data,error}=await supabase.from('v_time_entries')
+    .select('id,started_at,effective_end,ended_at').eq('user_id',owner).lt('started_at',iso(to)).gt('effective_end',iso(from));
+  if(error||!data||state.user?.id!==owner)return;
+  // Once a closed entry has synced, use the server value (including admin corrections).
+  const pendingIds=new Set(outbox.items.filter(i=>i.owner===owner&&i.table==='time_entries').map(i=>i.id||i.row?.id));
+  for(const e of data)if(e.ended_at&&!pendingIds.has(e.id)&&state.running?.id!==e.id)delete state.todayLocal[e.id];
+  state.todayDay=from;
+  state.todayServerSeconds=data.filter(e=>!(e.id in state.todayLocal)).reduce((a,e)=>a+overlapSeconds(new Date(e.started_at).getTime(),new Date(e.effective_end).getTime(),from,to),0);
 }
 
 const setAuthMessage = message => {authMessage=message;sendState();};
@@ -398,6 +414,7 @@ async function finishLogin(user) {
   return {ok:true};
 }
 async function signOutDesktop() {
+  if(state.idleReview){showWindow();return;}
   if (state.running) {
     const answer = await dialog.showMessageBox(win,{type:'question',buttons:['Stop timer and sign out','Cancel'],defaultId:1,cancelId:1,message:'Your timer is running.',detail:'Signing out will stop this timer.'});
     if (answer.response !== 0) return;
@@ -454,6 +471,7 @@ function flushSlot(final) {
 }
 
 async function startTimer(selection) {
+  if(state.idleReview)return {error:'Review the pending idle interval before starting a timer.'};
   const {clientId,taskId,note}=normalizeSelection(selection,state.settings);
   if (!state.user || state.locked || !clientId) return { error: 'Choose a project first.' };
   if (state.profile?.active !== true || !state.settingsLoaded) return { error: state.error || 'Connect to the server to verify your account and tracking settings.' };
@@ -462,8 +480,7 @@ async function startTimer(selection) {
   const now = Date.now();
   state.selection = { clientId, taskId, note: note || '' };
   state.running = { id: crypto.randomUUID(), clientId, taskId, note: note || '', startedAt: now, owner: state.user.id };
-  state.todayLocal[state.running.id] = 0;
-  state.idle = { since: null, prompting: false };
+  state.todayLocal[state.running.id] = {start:now,end:now};
   state.lastTickAt = now;
   newSlot(now);
   outbox.add({
@@ -485,16 +502,18 @@ async function stopTimer(at = Date.now()) {
     state.slot.active = Math.min(state.slot.active, state.slot.tracked);
   }
   flushSlot(true);
-  state.todayLocal[r.id] = Math.round((end - r.startedAt) / 1000);
-  outbox.add({ type: 'update', table: 'time_entries', id: r.id, patch: { ended_at: iso(end), last_seen_at: iso(end) } }, `hb:${r.id}`);
-  state.running = null; state.slot = null; state.idle = { since: null, prompting: false };
+  state.todayLocal[r.id] = {start:r.startedAt,end};
+  outbox.add({ type: 'update', table: 'time_entries', id: r.id, patch: { ended_at: iso(end), last_seen_at: iso(end) } }, `close:${r.id}`);
+  state.running = null; state.slot = null;
   persist(); updateTray(); sendState();
   log.info('Timer stopped');
 }
 
 ipcMain.handle('start', (_e, sel) => startTimer(sel));
-ipcMain.handle('stop', () => stopTimer());
+ipcMain.handle('stop', () => {if(state.idleReview){showWindow();return;}return stopTimer();});
+ipcMain.handle('resolve-idle', (event, choice) => event.sender===win?.webContents ? resolveIdle(choice) : {error:'Invalid request'});
 ipcMain.handle('select', async (_e, sel) => {
+  if(state.idleReview)return {error:'Review idle time first.'};
   state.selection = normalizeSelection({...state.selection,...sel},state.settings);
   persist();
   // A project switch closes the old entry and starts a new valid one. When
@@ -510,8 +529,8 @@ ipcMain.handle('select', async (_e, sel) => {
 // recover from a crash / forced shutdown while the timer was running
 function recoverUnfinished() {
   if (!saved.running || !state.user || (saved.running.owner || saved.owner) !== state.user.id) return;
-  const end = Math.max(saved.running.startedAt, saved.lastTickAt || saved.running.startedAt);
-  outbox.add({ type: 'update', table: 'time_entries', id: saved.running.id, patch: { ended_at: iso(end), last_seen_at: iso(end) } }, `hb:${saved.running.id}`);
+  const end = Math.max(saved.running.startedAt, state.idleReview?.parentId===saved.running.id ? state.idleReview.since : saved.lastTickAt || saved.running.startedAt);
+  outbox.add({ type: 'update', table: 'time_entries', id: saved.running.id, patch: { ended_at: iso(end), last_seen_at: iso(end) } }, `close:${saved.running.id}`);
   log.info('Closed entry left open by previous session', saved.running.id);
   state.lastShot = saved.lastShot || null;
   saved.running = null;
@@ -522,53 +541,88 @@ function recoverUnfinished() {
 let tickCount = 0;
 let windowBusy = false;
 
-async function tick() {
-  const now = Date.now();
-  const gap = now - state.lastTickAt;
-  state.lastTickAt = now;
-  tickCount++;
-  const r = state.running;
-  if (!r) { if (tickCount % 5 === 0) sendState(); return; }
+async function pauseForIdle(run,now,idleSeconds) {
+  if(state.running!==run||state.idleReview)return;
+  state.idleReview=makeIdleReview(run,now,idleSeconds,crypto.randomUUID());
+  const end=state.idleReview.since;
+  // Close at the LAST input, not at the 10 minute threshold. Existing slots
+  // are clipped to the closed entry by the reporting view.
+  await stopTimer(end);
+  persist(); updateTray(); sendState();
+}
 
-  // computer was asleep (loop paused): end the entry when it stopped
-  if (gap > 120000) { await stopTimer(now - gap); return; }
-
-  if (now >= state.slot.end) { flushSlot(true); newSlot(now); persist(); }
-  const s = state.slot;
-  const idleSec = powerMonitor.getSystemIdleTime();
-  const idleLimit = Math.max(1, state.settings.idle_minutes || 5) * 60;
-
-  if (idleSec >= idleLimit) {
-    const end = Math.max(r.startedAt, now - idleSec * 1000);
-    await stopTimer(end);
-    if (Notification.isSupported()) new Notification({title:'Timer stopped automatically',body:'Idle time was excluded. Ask your administrator if a correction is needed.',silent:true}).show();
-    return;
-  }
-
-  const secs = Math.max(0, Math.min(5, Math.round(gap / 1000)));
-  s.tracked = Math.min(600, Math.round((now - Math.max(r.startedAt,s.start)) / 1000));
-  if (!state.idle.since && !state.locked) {
-    if (idleSec < 1) s.active = Math.min(s.tracked, s.active + Math.min(1, secs));
-    state.todayLocal[r.id] = Math.round((now - r.startedAt) / 1000);
-
-    if (tickCount % 5 === 0 && !windowBusy && state.settings.app_usage_enabled && !state.locked) recordActiveWindow(5);
-  }
-
-  // Consume every due point once even when idle or locked. Never catch up missed screenshots.
-  const due = state.screenshotPlan?.times || [];
-  while (due.length && due[0] <= now) {
-    const planned = due.shift();
-    persist(); // consume the point durably before requesting screen capture
-    if (now - planned < 5000 && state.settings.screenshots_enabled && !state.idle.since && !state.locked && idleSec < idleLimit)
-      takeScreenshot().catch(e => log.error('Screenshot failed', e));
-  }
-
-  if (tickCount % 60 === 0) {
-    outbox.add({ type: 'update', table: 'time_entries', id: r.id, patch: { last_seen_at: iso(now) } }, `hb:${r.id}`);
-    flushSlot(false);
+function capIdleReview(at=Date.now()) {
+  const review=state.idleReview;
+  if(review && review.returnedAt==null) {
+    review.cutoff=Math.max(review.since,Math.min(at,review.cutoff??Infinity));
     persist();
   }
-  
+}
+async function resolveIdle(choice={},recovering=false) {
+  const review=state.idleReview;
+  if(!review||state.resolvingIdle||review.owner!==state.user?.id||!state.profile?.active)return {error:'No pending idle review.'};
+  const decidedAt=review.choice?.at??Date.now();
+  const decision=idleDecision(review,choice.keep,choice.action,decidedAt);
+  if(!decision)return {error:'Choose whether to retain or discard your idle time.'};
+  state.resolvingIdle=true;
+  try {
+    // Persist the confirmed choice before queuing it. A crash cannot cause a
+    // second prompt or double-count the same retained idle interval.
+    if(!recovering){review.choice={keep:choice.keep,action:choice.action,at:decidedAt};persist();}
+    if(decision.row){
+      outbox.add({type:'insert',table:'time_entries',row:decision.row});
+      state.todayLocal[decision.row.id]={start:review.since,end:new Date(decision.row.ended_at).getTime()};
+    }
+    state.idleReview=null;
+    persist(); updateTray(); sendState();
+    if(decision.resume){
+      const result=await startTimer(decision.selection);
+      if(result?.error){setCompactMode(false);return {error:'Idle choice saved. '+result.error};}
+    }
+    return {ok:true};
+  } finally {state.resolvingIdle=false;}
+}
+
+async function tick() {
+  const now=Date.now();
+  const gap=now-state.lastTickAt;
+  state.lastTickAt=now; tickCount++;
+  const idleSec=powerMonitor.getSystemIdleTime();
+  const idleLimit=idleThresholdSeconds(state.settings.idle_minutes);
+  const review=state.idleReview;
+  if(review){
+    if(gap>120000)capIdleReview(now-gap);
+    if(!state.locked && review.returnedAt==null && idleSec<=2 && gap<=120000){
+      review.returnedAt=reviewEnd(review,now,idleSec);
+      persist();updateTray();showWindow();sendState();
+    } else if(tickCount%60===0)persist();
+    sendState();return;
+  }
+  const r=state.running;
+  if(!r){if(tickCount%5===0)sendState();return;}
+  // Locked/suspended time is never restored automatically.
+  if(gap>120000){await stopTimer(now-gap);return;}
+  if(idleSec>=idleLimit){await pauseForIdle(r,now,idleSec);return;}
+  if(now>=state.slot.end){flushSlot(true);newSlot(now);persist();}
+  const s=state.slot;
+  const secs=Math.max(0,Math.min(5,Math.round(gap/1000)));
+  s.tracked=Math.min(600,Math.round((now-Math.max(r.startedAt,s.start))/1000));
+  if(!state.locked){
+    if(idleSec<1)s.active=Math.min(s.tracked,s.active+Math.min(1,secs));
+    state.todayLocal[r.id]={start:r.startedAt,end:now};
+    if(tickCount%5===0&&!windowBusy&&idleSec<5&&state.settings.app_usage_enabled)recordActiveWindow(5);
+  }
+  // One consumed point per random schedule; no catch-up.
+  const due=state.screenshotPlan?.times||[];
+  while(due.length&&due[0]<=now){
+    const planned=due.shift();persist();
+    if(now-planned<5000&&state.settings.screenshots_enabled&&!state.locked&&idleSec<idleLimit)
+      takeScreenshot().catch(e=>log.error('Screenshot failed',e));
+  }
+  if(tickCount%60===0){
+    outbox.add({type:'update',table:'time_entries',id:r.id,patch:{last_seen_at:iso(now)}},`hb:${r.id}`);
+    flushSlot(false);persist();
+  }
   sendState();
 }
 
@@ -580,7 +634,7 @@ async function recordActiveWindow(seconds) {
     if (!getActiveWindow) ({ activeWindow: getActiveWindow } = await import('get-windows'));
     const w = await getActiveWindow({ accessibilityPermission: false, screenRecordingPermission: true });
     const s = state.slot;
-    if (!w || !s || s !== recordingSlot || state.running !== recordingRun || !state.settings.app_usage_enabled || state.idle.since || state.locked) return;
+    if (!w || !s || s !== recordingSlot || state.running !== recordingRun || !state.settings.app_usage_enabled || state.idleReview || state.locked) return;
     const appName = (w.owner?.name || 'Unknown').slice(0, 120);
     const title = ''; // avoid collecting potentially sensitive document or browser tab titles
     let url = null;
@@ -601,7 +655,7 @@ async function recordActiveWindow(seconds) {
 let captureBusy = false;
 async function takeScreenshot() {
   const r = state.running, s = state.slot, userId = state.user?.id;
-  const canCapture = () => !!(r && s && userId && state.running === r && state.slot === s && state.user?.id === userId && state.settingsLoaded && state.settings.screenshots_enabled && !state.idle.since && !state.locked && powerMonitor.getSystemIdleState(Math.max(1, state.settings.idle_minutes || 5) * 60) === 'active');
+  const canCapture = () => !!(r && s && userId && state.running === r && state.slot === s && state.user?.id === userId && state.settingsLoaded && state.settings.screenshots_enabled && !state.idleReview && !state.locked && powerMonitor.getSystemIdleState(idleThresholdSeconds(state.settings.idle_minutes)) === 'active');
   if (captureBusy || !canCapture()) return;
   if (isMac && systemPreferences.getMediaAccessStatus('screen') !== 'granted') return;
 
@@ -711,6 +765,7 @@ async function quitApp() {
     if (response !== 0) return;
     await stopTimer();
   }
+  capIdleReview();
   await Promise.race([outbox.flush(), new Promise(r => setTimeout(r, 4000))]);
   quitting = true;
   app.quit();
@@ -742,7 +797,7 @@ app.on('second-instance',(_event,argv)=>{
 for(const arg of process.argv){const launch=parseLaunchLink(arg);if(launch)pendingLaunchEmail=launch.email;}
 
 app.on('activate', showWindow);
-app.on('before-quit', () => { clearGooglePending(); quitting = true; if (state.running) stopTimer(); });
+app.on('before-quit', () => { clearGooglePending(); capIdleReview(); quitting = true; if (state.running) stopTimer(); });
 app.on('window-all-closed', e => e.preventDefault());
 
 app.whenReady().then(async () => {
@@ -751,10 +806,10 @@ app.whenReady().then(async () => {
   createWindow();
   createTray();
   applyAutoLaunch();
-  powerMonitor.on('lock-screen', () => { state.locked = true; if (state.running) stopTimer(); });
+  powerMonitor.on('lock-screen', () => { state.locked = true; capIdleReview(); if (state.running) stopTimer(); });
   powerMonitor.on('unlock-screen', () => { state.locked = false; });
-  powerMonitor.on('suspend', () => { if (state.running) stopTimer(); });
-  powerMonitor.on('shutdown', () => { if (state.running) stopTimer(); });
+  powerMonitor.on('suspend', () => { capIdleReview(); if (state.running) stopTimer(); });
+  powerMonitor.on('shutdown', () => { capIdleReview(); if (state.running) stopTimer(); });
 
   if (supabase) {
     try {
@@ -762,7 +817,7 @@ app.whenReady().then(async () => {
       if (data?.session?.user) {const result=await finishLogin(data.session.user);if(result.error)setAuthMessage(result.error);}
     } catch (e) { log.error('Session restore failed', e); }
     supabase.auth.onAuthStateChange((event, session) => {
-      if (event === 'SIGNED_OUT') { if (state.running) stopTimer(); state.user = null; state.profile = null; state.settingsLoaded = false; state.lastShot = null; updateTray(); sendState(); }
+      if (event === 'SIGNED_OUT') { if (state.running) stopTimer(); capIdleReview(); state.idleReview=null; state.user = null; state.profile = null; state.settingsLoaded = false; state.lastShot = null; updateTray(); sendState(); }
       if (event === 'TOKEN_REFRESHED' && session) outbox.flush();
     });
   }

@@ -11,6 +11,7 @@ contextBridge.exposeInMainWorld('tracker', {
   saveConfig: cfg => ipcRenderer.invoke('save-config', cfg),
   start: sel => ipcRenderer.invoke('start', sel),
   stop: () => ipcRenderer.invoke('stop'),
+  resolveIdle: choice => ipcRenderer.invoke('resolve-idle', choice),
   select: sel => ipcRenderer.invoke('select', sel),
   refresh: () => ipcRenderer.invoke('refresh'),
   openDashboard: () => ipcRenderer.invoke('open-dashboard'),
