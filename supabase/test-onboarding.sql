@@ -11,6 +11,10 @@ declare
   password_session uuid := gen_random_uuid();
   otp_session uuid;
   tab text;
+  project bigint;
+  task bigint;
+  tested_entry uuid := gen_random_uuid();
+  task_entry uuid := gen_random_uuid();
   entry uuid := gen_random_uuid();
   manual uuid := gen_random_uuid();
   running uuid := gen_random_uuid();
@@ -26,6 +30,10 @@ begin
   if admin_session is null then raise exception 'Administrator needs a real Google session first';end if;
   select s.id into otp_session from auth.sessions s join auth.mfa_amr_claims a on a.session_id=s.id
   where s.user_id=administrator and a.authentication_method='otp' order by s.created_at desc limit 1;
+  -- Test settings changes and all inserted fixture rows in the rollback-only transaction.
+  insert into public.clients(name) values('Regression-test '||gen_random_uuid()) returning id into project;
+  insert into public.tasks(client_id,name) values(project,'Regression test task') returning id into task;
+  update public.settings set task_selection_enabled=false,work_notes_enabled=false where id=1;
   insert into auth.sessions(id,user_id,created_at,updated_at) values(password_session,administrator,now(),now());
   insert into auth.mfa_amr_claims(id,session_id,created_at,updated_at,authentication_method)
     values(gen_random_uuid(),password_session,now(),now(),'password');
@@ -77,8 +85,16 @@ begin
   perform set_config('request.jwt.claims',jsonb_build_object('sub',employee,'session_id',employee_session,'amr',jsonb_build_array(jsonb_build_object('method','oauth')))::text,true);
   execute 'set local role authenticated';
   if (select count(*) from public.profiles where id=other_employee) <> 0 then raise exception 'Cross-account profile visible'; end if;
-  insert into public.time_entries(id,user_id,started_at,last_seen_at,source)
-    values(entry,employee,now()-interval '2 hours',now()-interval '2 hours','tracker');
+  insert into public.time_entries(id,user_id,client_id,task_id,note,started_at,last_seen_at,source)
+    values(entry,employee,project,task,'stale note',now()-interval '2 hours',now()-interval '2 hours','tracker');
+  if not exists(select 1 from public.time_entries where id=entry and client_id=project and task_id is null and note is null) then
+    raise exception 'Project-only mode retained disabled tracking fields';
+  end if;
+  denied:=false;
+  begin insert into public.time_entries(user_id,started_at,source) values(employee,now(),'tracker');
+  exception when others then denied:=true;end;
+  if not denied then raise exception 'Tracker accepted a missing project';end if;
+
   insert into public.activity_slots(user_id,time_entry_id,slot_start,tracked_seconds,active_seconds)
     values(employee,entry,now()-interval '2 hours',60,30) returning id into slot;
   insert into public.screenshots(id,user_id,time_entry_id,taken_at,storage_path)
@@ -108,8 +124,8 @@ begin
     values(employee,entry,now(),'test',60);
   exception when others then denied:=true;end;
   if not denied then raise exception 'Employee added historical app usage';end if;
-  insert into public.time_entries(id,user_id,started_at,last_seen_at,source)
-    values(running,employee,now()-interval '15 minutes',now(),'tracker');
+  insert into public.time_entries(id,user_id,client_id,started_at,last_seen_at,source)
+    values(running,employee,project,now()-interval '15 minutes',now(),'tracker');
   execute 'reset role';
   perform set_config('request.jwt.claim.sub',administrator::text,true);
   perform set_config('request.jwt.claims',jsonb_build_object('sub',administrator,'session_id',admin_session,'amr',jsonb_build_array(jsonb_build_object('method','oauth')))::text,true);
@@ -120,6 +136,25 @@ begin
   insert into public.time_entries(id,user_id,started_at,ended_at,source,correction_reason)
     values(manual,employee,now()-interval '5 hours',now()-interval '4 hours','manual','Test manual');
   if not exists(select 1 from public.time_entry_audit where entry_id=manual and action='manual_add') then raise exception 'Manual audit missing';end if;
+  update public.settings set task_selection_enabled=true,work_notes_enabled=true where id=1;
+  execute 'reset role';
+  perform set_config('request.jwt.claim.sub',employee::text,true);
+  perform set_config('request.jwt.claims',jsonb_build_object('sub',employee,'session_id',employee_session,'amr',jsonb_build_array(jsonb_build_object('method','oauth')))::text,true);
+  execute 'set local role authenticated';
+  denied:=false;
+  begin insert into public.time_entries(user_id,client_id,started_at,source) values(employee,project,now(),'tracker');
+  exception when others then denied:=true;end;
+  if not denied then raise exception 'Task-enabled mode accepted missing task';end if;
+  insert into public.time_entries(id,user_id,client_id,task_id,note,started_at,source)
+    values(task_entry,employee,project,task,'valid note',now(),'tracker');
+  if not exists(select 1 from public.time_entries where id=task_entry and task_id=task and note='valid note') then raise exception 'Enabled task and note were lost';end if;
+  update public.settings set task_selection_enabled=false where id=1;
+  get diagnostics n=row_count;
+  if n<>0 then raise exception 'Employee updated settings';end if;
+  execute 'reset role';
+  perform set_config('request.jwt.claim.sub',administrator::text,true);
+  perform set_config('request.jwt.claims',jsonb_build_object('sub',administrator,'session_id',admin_session,'amr',jsonb_build_array(jsonb_build_object('method','oauth')))::text,true);
+  execute 'set local role authenticated';
   update public.profiles set active=false where id=employee;
   if not exists(select 1 from public.time_entries where id=running and ended_at is not null) then raise exception 'Deactivated timer still open';end if;
   execute 'reset role';
@@ -131,11 +166,11 @@ begin
   execute 'set local role authenticated';
   if exists(select 1 from public.time_entries where user_id=employee) then raise exception 'Disabled employee can read time';end if;
   denied:=false;
-  begin insert into public.time_entries(user_id,started_at,source)
-    values(employee,now(),'tracker');
+  begin insert into public.time_entries(user_id,client_id,task_id,started_at,source)
+    values(employee,project,task,now(),'tracker');
   exception when others then denied:=true;end;
   if not denied then raise exception 'Disabled employee can track';end if;
   execute 'reset role';
 end $$;
 rollback;
-select 'PASS: Google-only access (password and OTP denied), verified Google company signup, employee isolation, immutable activity and screenshots, admin time corrections and audit, deactivation' as result;
+select 'PASS: project-only tracking, admin task/note settings, Google-only access (password and OTP denied), verified Google company signup, employee isolation, immutable activity and screenshots, admin time corrections and audit, deactivation' as result;

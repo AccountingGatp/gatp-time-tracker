@@ -2,7 +2,7 @@
 // the verifier stays in Supabase Auth's private desktop session storage.
 export const AUTH_PROTOCOL = 'gatptime';
 export const AUTH_CALLBACK = AUTH_PROTOCOL + '://auth/callback';
-export const GOOGLE_QUERY = Object.freeze({hd:'gatpsolutions.com',prompt:'select_account'});
+export const GOOGLE_QUERY = Object.freeze({hd:'gatpsolutions.com'});
 export const isWorkEmail = value => typeof value === 'string' && /^[^@\s]+@gatpsolutions\.com$/i.test(value.trim());
 
 export function parseGoogleCallback(raw) {
@@ -26,4 +26,21 @@ export function isSupabaseAuthorizeUrl(raw, projectUrl) {
     return url.protocol === 'https:' && url.origin===base.origin && !url.username && !url.password &&
       url.pathname==='/auth/v1/authorize' && url.searchParams.get('provider')==='google';
   } catch {return false;}
+}
+
+// A web dashboard can launch the installed application with an email hint.
+// This is NOT an authentication credential. The OAuth callback still has to
+// complete PKCE and match the hinted, verified company email.
+export function parseLaunchLink(raw) {
+  try {
+    if(typeof raw!=='string'||raw.length>1024)return null;
+    const u=new URL(raw);
+    if(u.protocol!==AUTH_PROTOCOL+':'||u.hostname!=='auth'||u.port||u.pathname!=='/start'||u.username||u.password||u.hash)return null;
+    if([...u.searchParams.keys()].some(k=>k!=='email')||u.searchParams.getAll('email').length!==1)return null;
+    const email=u.searchParams.get('email').trim().toLowerCase();
+    return isWorkEmail(email)?{email}:null;
+  }catch{return null;}
+}
+export function googleQuery(email,chooseAccount=false) {
+  return {...GOOGLE_QUERY,...(isWorkEmail(email)?{login_hint:email.trim().toLowerCase()}:chooseAccount?{prompt:'select_account'}:{})};
 }

@@ -29,7 +29,15 @@ textarea { width: 100%; min-height: 90px; resize: vertical; }
 .top { display: flex; align-items: center; gap: 22px; background: #fff; border-bottom: 1px solid var(--line); padding: 0 22px; height: 54px; position: sticky; top: 0; z-index: 5; }
 .top .brand { font-weight: 700; font-size: 15px; display: flex; gap: 9px; align-items: center; }
 .top .brand i { width: 24px; height: 24px; border-radius: 7px; background: var(--brand); display: inline-block; }
-nav { display: flex; gap: 4px; height: 100%; }
+nav { display: flex; gap: 4px; height: 100%; overflow-x:auto; }
+nav button {white-space:nowrap;}
+.top .brand,.top .me {flex-shrink:0;}
+.downloads-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;margin:16px 0;}
+.downloads-grid .card{display:flex;flex-direction:column;gap:10px;margin:0;}
+.downloads-grid .btn{align-self:flex-start;text-decoration:none;display:inline-block;}
+.download-step{max-width:840px;}
+.download-step h1{font-size:21px;margin:0 0 6px;}
+@media(max-width:800px){.top{height:auto;flex-wrap:wrap;gap:8px;padding:10px 14px;}.top nav{order:3;flex:1 1 100%;height:40px;}.top .brand{font-size:14px;}.top .me{margin-left:auto;}main{padding:12px;}}
 nav button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 0 12px; color: var(--ink2); font-weight: 600; }
 nav button.on { color: var(--ink); border-bottom-color: var(--brand); }
 .top .me { margin-left: auto; display: flex; gap: 14px; align-items: center; color: var(--ink2); }
@@ -155,6 +163,7 @@ function loginScreen(msg = '') {
     <p class="muted">Sign in with your @gatpsolutions.com Google account. Your employee profile is created automatically on first sign-in.</p>
     <div class="msg" id="m" role="status" aria-live="polite">${esc(msg)}</div>
     <button class="btn primary" id="go">Continue with Google</button>
+    <button class="btn" id="download-login">Sign in to download desktop app</button>
     ${(bridge||deployConfig)?'':'<button class="link" id="reset" style="font-size:12px">Use a different Supabase project</button>'}</div>`;
   const button=document.getElementById('go'),note=document.getElementById('m');
   button.onclick=async()=>{
@@ -171,6 +180,7 @@ function loginScreen(msg = '') {
     }catch{note.textContent='Sign-in could not be completed. Please try again.';}
     finally{button.disabled=false;}
   };
+  document.getElementById('download-login').onclick=()=>{try{sessionStorage.setItem('gatp-download-intent','1');}catch{} F.tab='downloads';button.click();};
   const r=document.getElementById('reset');if(r)r.onclick=()=>{try{localStorage.removeItem('gatp-config');}catch{}cfg=null;boot();};
 }
 const isGatpEmail = email => typeof email==='string'&&/^[^@\s]+@gatpsolutions\.com$/i.test(email.trim());
@@ -178,6 +188,7 @@ const isGatpEmail = email => typeof email==='string'&&/^[^@\s]+@gatpsolutions\.c
 async function boot() {
   if (!cfg?.supabaseUrl || !cfg?.supabaseAnonKey) return setupScreen();
   const callbackUrl=new URL(location.href);
+  if(callbackUrl.searchParams.get('download')==='1'){F.tab='downloads';try{sessionStorage.setItem('gatp-download-intent','1');}catch{}}
   const fragment=new URLSearchParams(callbackUrl.hash.slice(1));
   const oauthError=callbackUrl.searchParams.has('error')||callbackUrl.searchParams.has('error_code')||fragment.has('error')||fragment.has('error_code');
   const hadCode=callbackUrl.searchParams.has('code');
@@ -197,6 +208,7 @@ async function start() {
   if (!prof) { await sb.auth.signOut({scope:'local'}); return loginScreen('Please sign in with your GATP Google account. If the problem continues, contact your administrator.'); }
   if (!prof.active) { await sb.auth.signOut({scope:'local'}); return loginScreen('Account deactivated. Contact your administrator.'); }
   me = prof;
+  try{if(sessionStorage.getItem('gatp-download-intent')==='1'){F.tab='downloads';sessionStorage.removeItem('gatp-download-intent');}}catch{}
   isAdmin = ['admin', 'manager'].includes(me.role);
   canAdmin = me.role === 'admin';
   if (!canAdmin && ['team','clients','settings'].includes(F.tab)) F.tab = 'timesheets';
@@ -278,7 +290,7 @@ const rangeDays = () => { const out = []; for (let d = parseDay(F.from); d <= pa
 // ======================================================= shell
 const TABS = [
   ['timesheets', 'Timesheets'], ['reports', 'Reports'], ['screenshots', 'Screenshots'], ['apps', 'Apps & sites'],
-  ['team', 'Team', true], ['clients', 'Clients & tasks', true], ['settings', 'Settings', true],
+  ['team', 'Team', true], ['clients', 'Projects', true], ['settings', 'Settings', true], ['downloads', 'Download app'],
 ];
 
 function renderShell() {
@@ -299,7 +311,7 @@ function renderShell() {
 function renderFilters() {
   const el = document.getElementById('filters');
   const t = F.tab;
-  if (['team', 'clients', 'settings'].includes(t)) { el.innerHTML = ''; return; }
+  if (['team', 'clients', 'settings','downloads'].includes(t)) { el.innerHTML = ''; return; }
   if (t === 'screenshots' && isAdmin && !F.shotPerson) F.shotPerson = F.person || people.find(p => p.active)?.id || '';
   const cur = t === 'screenshots' ? F.shotPerson : F.person;
   const personSel = isAdmin ? `<label>Person <select id="f-person">
@@ -320,8 +332,8 @@ function renderFilters() {
       </select></label>
       <input type="date" id="f-from" value="${F.from}"> – <input type="date" id="f-to" value="${F.to}">
       ${personSel}
-      ${t === 'reports' ? `<label>Client <select id="f-client"><option value="">All clients</option>${clients.map(c => `<option value="${c.id}" ${String(F.client) === String(c.id) ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
-        <label>Group by <select id="f-group">${[['client', 'Client'], ['client-person', 'Client → person'], ['person', 'Person'], ['person-client', 'Person → client'], ['task', 'Task']].map(([k, l]) => `<option value="${k}" ${F.group === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}`;
+      ${t === 'reports' ? `<label>Project <select id="f-client"><option value="">All projects</option>${clients.map(c => `<option value="${c.id}" ${String(F.client) === String(c.id) ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>
+        <label>Group by <select id="f-group">${[['client', 'Project'], ['client-person', 'Project → person'], ['person', 'Person'], ['person-client', 'Person → project'], ['task', 'Task']].map(([k, l]) => `<option value="${k}" ${F.group === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}`;
     document.getElementById('f-preset').onchange = e => { F.preset = e.target.value; applyPreset(); renderFilters(); renderTab(); };
     document.getElementById('f-from').onchange = e => { F.from = e.target.value; F.preset = 'custom'; renderFilters(); renderTab(); };
     document.getElementById('f-to').onchange = e => { F.to = e.target.value; F.preset = 'custom'; renderFilters(); renderTab(); };
@@ -335,10 +347,30 @@ function renderFilters() {
 function renderTab() {
   const main = document.getElementById('main');
   main.innerHTML = '<div class="empty">Loading…</div>';
-  ({ timesheets, reports, screenshots, apps, team, clients: clientsTab, settings: settingsTab })[F.tab](main)
+  ({ timesheets, reports, screenshots, apps, team, clients: clientsTab, settings: settingsTab, downloads: downloadsTab })[F.tab](main)
     .catch(e => { main.innerHTML = `<div class="card msg">${esc(e.message)}</div>`; });
 }
 
+// ======================================================= Desktop downloads
+const RELEASE_BASE='https://github.com/AccountingGatp/gatp-time-tracker/releases/download/v1.5.0/';
+const INSTALLERS=[
+  {name:'Windows',detail:'Windows 10/11 · 64-bit (.exe)',file:'GATP-Time-Tracker-Windows-x64.exe'},
+  {name:'Mac · Apple Silicon',detail:'M-series Macs (.dmg)',file:'GATP-Time-Tracker-macOS-arm64.dmg'},
+  {name:'Mac · Intel',detail:'Intel Macs (.dmg)',file:'GATP-Time-Tracker-macOS-x64.dmg'},
+];
+async function downloadsTab(main){
+  if(!me?.active||!isGatpEmail(me.email))return loginScreen('Sign in with your GATP Google account to download.');
+  const email=me.email;
+  main.innerHTML=`<section class="download-step"><h1>Download GATP Time Tracker</h1>
+    <p class="muted">Signed in as <b>${esc(email)}</b>. Download the installer for your computer. No GitHub account is required.</p>
+    <div class="downloads-grid">${INSTALLERS.map(x=>`<div class="card"><h2>${esc(x.name)}</h2><span class="muted">${esc(x.detail)}</span>
+    <a class="btn primary" href="${RELEASE_BASE+x.file}" rel="noopener noreferrer">Download installer</a></div>`).join('')}</div>
+    <div class="card"><h2>After installation</h2><p>Open the tracker using the button below to connect the same GATP work email. Google may ask you to choose your account or verify your identity.</p>
+    <a class="btn primary" style="display:inline-block;text-decoration:none" href="gatptime://auth/start?email=${encodeURIComponent(email)}">Open desktop tracker</a>
+    <p class="muted">Choose your project and press Start. Automatic tracking only starts after you press Start. If the app is not installed, download and install it first.</p></div>
+    <p class="muted">Version 1.5.0. Pilot installers are not yet code-signed; consult your IT administrator if your operating system shows a publisher warning.</p>
+    </section>`;
+}
 async function loadEntries() {
   return fetchAll(() => {
     let q = sb.from('v_time_entries').select('*').gte('started_at', rangeStart()).lt('started_at', rangeEnd()).order('started_at');
@@ -460,8 +492,8 @@ function manualForm() {
   const today = dayKey(new Date());
   const d = drawer(`<h2>Add time manually</h2><p class="muted">For calls, meetings or work done away from the computer. Marked as “manual” in reports.</p>
     <div class="form-row"><label>Person <select id="m-p">${people.map(p => `<option value="${p.id}" ${F.person === p.id ? 'selected' : ''}>${esc(p.full_name || p.email)}</option>`).join('')}</select></label></div>
-    <div class="form-row"><label>Client <select id="m-c">${clients.filter(c => c.active).map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></label>
-      <label>Task <select id="m-t"></select></label></div>
+    <div class="form-row"><label>Project <select id="m-c">${clients.filter(c => c.active).map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></label>
+      <label ${settings.task_selection_enabled?'':'hidden'}>Task <select id="m-t"></select></label></div>
     <div class="form-row"><label>Date <input type="date" id="m-d" value="${today}"></label>
       <label>From <input type="time" id="m-s" value="09:00"></label><label>To <input type="time" id="m-e" value="10:00"></label></div>
     <div class="form-row"><input id="m-n" placeholder="Reason for adding time (required)" style="flex:1"></div>
@@ -474,10 +506,10 @@ function manualForm() {
     const s = new Date(`${day}T${d.querySelector('#m-s').value}`), e = new Date(`${day}T${d.querySelector('#m-e').value}`);
     if (!(e > s)) return toast('End time must be after start time');
     const reason=d.querySelector('#m-n').value.trim();
-    if(!reason||!d.querySelector('#m-p').value||!d.querySelector('#m-c').value) return toast('Select a person and client, and enter a reason.');
+    if(!reason||!d.querySelector('#m-p').value||!d.querySelector('#m-c').value) return toast('Select a person and project, and enter a reason.');
     const { error } = await sb.from('time_entries').insert({
-      user_id: d.querySelector('#m-p').value, client_id: Number(d.querySelector('#m-c').value), task_id: Number(d.querySelector('#m-t').value) || null,
-      started_at: s.toISOString(), ended_at: e.toISOString(), last_seen_at: e.toISOString(), note: reason, correction_reason: reason, source: 'manual',
+      user_id: d.querySelector('#m-p').value, client_id: Number(d.querySelector('#m-c').value), task_id: settings.task_selection_enabled ? Number(d.querySelector('#m-t').value) || null : null,
+      started_at: s.toISOString(), ended_at: e.toISOString(), last_seen_at: e.toISOString(), note: settings.work_notes_enabled ? reason : null, correction_reason: reason, source: 'manual',
     });
     if (error) return toast(error.message);
     toast('Time added'); closeDrawer(); renderTab();
@@ -514,14 +546,14 @@ async function reports(main) {
   const row = (g, sub) => `<tr class="${sub ? 'sub' : ''}"><td>${esc(g.name)}</td><td class="num">${hm(g.sec)}</td><td class="num">${hrs(g.sec)}</td>
     <td class="num">${total ? Math.round(100 * g.sec / total) : 0}%</td><td>${act(avg(g))}</td>
     <td class="barcell">${sub ? '' : `<div class="bar" title="${esc(g.name)}: ${hm(g.sec)} (${total ? Math.round(100 * g.sec / total) : 0}%)"><i style="width:${(100 * g.sec / max).toFixed(1)}%"></i></div>`}</td></tr>`;
-  const label = { client: 'Client', person: 'Person', task: 'Task' }[outer];
+  const label = { client: 'Project', person: 'Person', task: 'Task' }[outer];
 
   main.innerHTML = `
     <div class="tiles">
       <div class="tile"><small>Total time</small><b>${hm(total)}</b> <span class="muted">${hrs(total)} h</span></div>
       <div class="tile"><small>Average activity</small><b>${avgAct == null ? '–' : avgAct + '%'}</b> ${avgAct == null ? '' : `<span class="muted">${actLevel(avgAct)}</span>`}</div>
       <div class="tile"><small>People who tracked</small><b>${new Set(entries.map(e => e.user_id)).size}</b></div>
-      <div class="tile"><small>Clients worked on</small><b>${new Set(entries.map(e => e.client_id)).size}</b></div>
+      <div class="tile"><small>Projects worked on</small><b>${new Set(entries.map(e => e.client_id)).size}</b></div>
     </div>
     <div class="card"><h2>Time by ${label.toLowerCase()}${inner ? ' and ' + inner : ''}<span class="spacer"></span>
       <button class="btn small" id="csv-sum">Download summary CSV</button><button class="btn small" id="csv-det">Download all entries CSV</button></h2>
@@ -529,7 +561,7 @@ async function reports(main) {
       <tbody>${list.map(g => row(g) + [...g.subs.values()].sort((a, b) => b.sec - a.sec).map(s => row(s, true)).join('')).join('') || '<tr><td colspan="6" class="empty">No time tracked in this period.</td></tr>'}</tbody></table></div>`;
 
   main.querySelector('#csv-sum').onclick = () => download(`report_by_${F.group}_${F.from}_to_${F.to}.csv`, [
-    [label, ...(inner ? [{ client: 'Client', person: 'Person', task: 'Task' }[inner]] : []), 'Hours (decimal)', 'Activity %'],
+    [label, ...(inner ? [{ client: 'Project', person: 'Person', task: 'Task' }[inner]] : []), 'Hours (decimal)', 'Activity %'],
     ...list.flatMap(g => inner ? [...g.subs.values()].map(s => [g.name, s.name, hrs(s.sec), avg(s) ?? '']) : [[g.name, hrs(g.sec), avg(g) ?? '']]),
   ]);
   main.querySelector('#csv-det').onclick = () => download(`time_entries_${F.from}_to_${F.to}.csv`, [
@@ -701,12 +733,12 @@ async function clientsTab(main) {
   await loadRefs();
   const general = tasks.filter(t => t.client_id == null);
   main.innerHTML = `<div class="grid2">
-    <div class="card"><h2>Clients <span class="muted" style="font-weight:400">${clients.filter(c => c.active).length} active</span></h2>
-      <div class="form-row"><textarea id="new-clients" style="min-height:60px" placeholder="Add clients, one per line"></textarea></div>
-      <div class="form-row"><button class="btn primary" id="add-clients">Add clients</button></div>
-      <table><tbody>${clients.map(c => `<tr><td>${c.active ? esc(c.name) : `<span class="muted">${esc(c.name)}</span>`}</td>
-        <td class="num"><button class="btn small" data-rename-client="${c.id}">Rename</button> <button class="btn small" data-toggle-client="${c.id}" data-on="${c.active ? 0 : 1}">${c.active ? 'Archive' : 'Restore'}</button></td></tr>`).join('') || '<tr><td class="empty">No clients yet.</td></tr>'}</tbody></table></div>
-    <div class="card"><h2>Tasks</h2>
+    <div class="card"><h2>Projects <span class="muted" style="font-weight:400">${clients.filter(c => c.active).length} active</span></h2>
+      <div class="form-row"><textarea id="new-clients" style="min-height:60px" placeholder="Add projects, one per line"></textarea></div>
+      <div class="form-row"><button class="btn primary" id="add-clients">Add projects</button></div>
+      <div class="form-row"><input id="project-filter" type="search" placeholder="Search projects…" style="width:100%"></div><table id="projects-table"><tbody>${clients.map(c => `<tr data-project-name="${esc(c.name.toLowerCase())}"><td>${c.active ? esc(c.name) : `<span class="muted">${esc(c.name)}</span>`}</td>
+        <td class="num"><button class="btn small" data-rename-client="${c.id}">Rename</button> <button class="btn small" data-toggle-client="${c.id}" data-on="${c.active ? 0 : 1}">${c.active ? 'Archive' : 'Restore'}</button></td></tr>`).join('') || '<tr><td class="empty">No projects yet.</td></tr>'}</tbody></table></div>
+    <div class="card" ${settings.task_selection_enabled?'':'hidden'}><h2>Tasks</h2>
       <p class="muted">General tasks appear for every client. Add client-only tasks when a client needs its own list.</p>
       <div class="form-row"><input id="new-task" placeholder="Task name" style="flex:1"><select id="new-task-client"><option value="">General (all clients)</option>${clients.filter(c => c.active).map(c => `<option value="${c.id}">${esc(c.name)} only</option>`).join('')}</select>
         <button class="btn primary" id="add-task">Add</button></div>
@@ -715,6 +747,7 @@ async function clientsTab(main) {
         <td class="muted">${t.client_id == null ? 'All clients' : esc(clientName(t.client_id))}</td>
         <td class="num"><button class="btn small" data-toggle-task="${t.id}" data-on="${t.active ? 0 : 1}">${t.active ? 'Archive' : 'Restore'}</button></td></tr>`).join('')}</tbody></table></div></div>`;
 
+  main.querySelector('#project-filter').oninput=e=>{const q=e.target.value.trim().toLowerCase();main.querySelectorAll('[data-project-name]').forEach(r=>r.hidden=!r.dataset.projectName.includes(q));};
   main.querySelector('#add-clients').onclick = async () => {
     const names = [...new Set(main.querySelector('#new-clients').value.split('\n').map(s => s.trim()).filter(Boolean))];
     if (!names.length) return;
@@ -747,7 +780,12 @@ async function settingsTab(main) {
   const { count } = await sb.from('screenshots').select('id', { count: 'exact', head: true }).not('storage_path', 'is', null);
   const estGb = ((count || 0) * 90 / 1024 / 1024).toFixed(2);
   main.innerHTML = `<div class="grid2"><div class="card"><h2>Tracking settings</h2>
-    <p class="muted">Connected trackers refresh settings approximately every minute. Frequency changes apply at the next 10-minute boundary.</p>
+    <p class="muted">Connected trackers refresh settings approximately every 15 seconds. Frequency changes apply at the next 10-minute boundary.</p>
+    <h3>Timer entry fields</h3>
+    <p class="muted">Project selection is always required. Enable these fields separately when your team is ready.</p>
+    <div class="form-row"><label><input type="checkbox" id="s-tasks" ${s.task_selection_enabled?'checked':''}> Enable task selection</label></div>
+    <div class="form-row"><label><input type="checkbox" id="s-notes" ${s.work_notes_enabled?'checked':''}> Enable work notes (what are you working on?)</label></div>
+    <h3>Activity & screenshots</h3>
     <div class="form-row"><label><input type="checkbox" id="s-on" ${s.screenshots_enabled ? 'checked' : ''}> Take screenshots</label></div>
     <div class="form-row"><label>Random screenshots per 10 minutes <select id="s-frequency">${[0,1,2,3].map(n => `<option value="${n}" ${s.screenshot_frequency === n ? 'selected' : ''}>${n ? n + 'x' : 'Disabled'}</option>`).join('')}</select></label></div>
     <div class="form-row"><label><input type="checkbox" id="s-blur" ${s.blur_screenshots ? 'checked' : ''}> Blur screenshots (shows activity without readable client data)</label></div>
@@ -768,6 +806,7 @@ async function settingsTab(main) {
   main.querySelector('#s-save').onclick = async () => {
     if (!main.querySelector('#s-idle').checkValidity() || !main.querySelector('#s-keep').checkValidity()) return toast('Enter valid idle and retention values.');
     const { error } = await sb.from('settings').update({
+      task_selection_enabled: main.querySelector('#s-tasks').checked, work_notes_enabled: main.querySelector('#s-notes').checked,
       screenshots_enabled: main.querySelector('#s-on').checked, screenshot_frequency: Number(main.querySelector('#s-frequency').value),
       notify_screenshots: main.querySelector('#s-notify').checked, capture_all_monitors: main.querySelector('#s-monitors').checked, app_usage_enabled: main.querySelector('#s-apps').checked, website_usage_enabled: main.querySelector('#s-sites').checked,
       blur_screenshots: main.querySelector('#s-blur').checked, idle_minutes: Number(main.querySelector('#s-idle').value) || 5,

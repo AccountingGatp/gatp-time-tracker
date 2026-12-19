@@ -114,3 +114,28 @@ test('Google callback only accepts the registered PKCE route, a single code and 
   assert.ok(isSupabaseAuthorizeUrl('https://example.supabase.co/auth/v1/authorize?provider=google','https://example.supabase.co'));
   assert.equal(isSupabaseAuthorizeUrl('https://evil.example/auth/v1/authorize?provider=google','https://example.supabase.co'),false);
 });
+
+test('project-only mode strips stale task and note, permits an active project',async()=>{
+  const {normalizeSelection,validSelection}=await import('../src/tracking-selection.js');
+  const projects=[{id:5,active:true},{id:6,active:false}];
+  const tasks=[{id:9,client_id:5,active:true},{id:10,client_id:6,active:true}];
+  const input={clientId:'5',taskId:'9',note:'  Work  '};
+  assert.deepEqual(normalizeSelection(input,{}),{clientId:5,taskId:null,note:''});
+  assert.equal(validSelection({clientId:5},{},projects,tasks),true);
+  assert.equal(validSelection({clientId:6},{},projects,tasks),false);
+  assert.equal(validSelection({clientId:0},{},projects,tasks),false);
+  assert.equal(validSelection({clientId:5},{task_selection_enabled:true},projects,tasks),false);
+  assert.equal(validSelection({clientId:5,taskId:10},{task_selection_enabled:true},projects,tasks),false);
+  assert.equal(validSelection(input,{task_selection_enabled:true},projects,tasks),true);
+  assert.deepEqual(normalizeSelection(input,{work_notes_enabled:true}),{clientId:5,taskId:null,note:'Work'});
+  assert.equal(normalizeSelection({note:'x'.repeat(500)},{work_notes_enabled:true}).note.length,200);
+});
+
+test('download-to-desktop launch only accepts a verified company email hint, never credentials',async()=>{
+  const {parseLaunchLink,googleQuery}=await import('../src/google-auth.js');
+  assert.deepEqual(parseLaunchLink('gatptime://auth/start?email=Person%40gatpsolutions.com'),{email:'person@gatpsolutions.com'});
+  for(const invalid of ['https://auth/start?email=a%40gatpsolutions.com','gatptime://evil/start?email=a%40gatpsolutions.com','gatptime://auth/start?email=a%40gmail.com','gatptime://auth/start?email=a%40gatpsolutions.com&access_token=x','gatptime://auth/start?email=a%40gatpsolutions.com#x','gatptime://auth/start?email=a%40gatpsolutions.com&email=b%40gatpsolutions.com'])assert.equal(parseLaunchLink(invalid),null);
+  assert.deepEqual(googleQuery('a@gatpsolutions.com'),{hd:'gatpsolutions.com',login_hint:'a@gatpsolutions.com'});
+  assert.deepEqual(googleQuery(null,true),{hd:'gatpsolutions.com',prompt:'select_account'});
+  assert.deepEqual(googleQuery(null),{hd:'gatpsolutions.com'});
+});

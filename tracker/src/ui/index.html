@@ -21,7 +21,7 @@
 <!-- Sign in -->
 <section id="v-login" class="view" hidden>
   <div class="brand"><div class="logo"></div><div><b>GATP Time Tracker</b><small id="login-company"></small></div></div>
-  <p class="muted" id="login-help">Continue with your GATP Google work account. Your employee account is created automatically the first time you sign in.</p>
+  <p class="muted" id="login-help">We’ll open Google in your browser to securely connect your GATP work account. Your employee account is created automatically the first time you sign in.</p>
   <p id="login-msg" class="msg" role="status" aria-live="polite"></p>
   <button class="primary" id="btn-signin">Continue with Google</button>
   <button class="link" id="btn-cancel-google" hidden>Cancel Google sign-in</button>
@@ -55,13 +55,14 @@
     </div>
   </div>
 
-  <label>Client
-    <select id="client"></select>
+  <label>Project
+    <input id="project-search" type="search" placeholder="Search projects…" autocomplete="off">
+    <select id="client" aria-label="Project"></select>
   </label>
-  <label>Task
+  <label id="task-field" hidden>Task
     <select id="task"></select>
   </label>
-  <label><span>Note <span class="muted">(optional)</span></span>
+  <label id="note-field" hidden><span>Work note <span class="muted">(optional)</span></span>
     <input id="note" maxlength="200" placeholder="What are you working on?">
   </label>
 

@@ -13,8 +13,9 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Outbox } from './outbox.js';
-import {AUTH_PROTOCOL, AUTH_CALLBACK, GOOGLE_QUERY, isWorkEmail, parseGoogleCallback, isSupabaseAuthorizeUrl} from './google-auth.js';
+import {AUTH_PROTOCOL, AUTH_CALLBACK, googleQuery, isWorkEmail, parseGoogleCallback, parseLaunchLink, isSupabaseAuthorizeUrl} from './google-auth.js';
 import { blockStart, planScreenshots, effectiveSettings } from './screenshot-schedule.js';
+import { normalizeSelection, validSelection } from './tracking-selection.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isMac = process.platform === 'darwin';
@@ -60,6 +61,8 @@ let pendingGoogle = null;
 let authMessage = '';
 let authExchange = false;
 let authStarting = false;
+let pendingLaunchEmail = null;
+let appReadyForAuth = false;
 function makeClient() {
   if (!config.supabaseUrl || !config.supabaseAnonKey) return null;
   const storage = {
@@ -80,7 +83,7 @@ const saved = readJson(stateFile, {});
 const state = {
   user: null,                 // { id, email }
   profile: null,              // { full_name, role }
-  settings: { screenshot_frequency: 0, screenshots_enabled: false, blur_screenshots: true, notify_screenshots: true, capture_all_monitors: true, app_usage_enabled: false, website_usage_enabled: false, idle_minutes: 5, company_name: 'GATP Solutions' },
+  settings: { screenshot_frequency: 0, screenshots_enabled: false, blur_screenshots: true, notify_screenshots: true, capture_all_monitors: true, app_usage_enabled: false, website_usage_enabled: false, idle_minutes: 5, task_selection_enabled: false, work_notes_enabled: false, company_name: 'GATP Solutions' },
   screenshotPlan: null, settingsLoaded: false, locked: false,
   clients: [],
   tasks: [],
@@ -100,6 +103,7 @@ function persist() {
   writeJson(stateFile, {
     selection: state.selection,
     autoLaunch: state.autoLaunch,
+    googleAutoStarted: saved.googleAutoStarted === true,
     running: state.running,
     lastTickAt: state.lastTickAt,
     owner: state.user?.id || saved.owner || null,
@@ -151,13 +155,13 @@ function updateTray() {
   if (!tray) return;
   const r = state.running;
   tray.setImage(trayImage(!!r));
-  const label = r ? `Tracking: ${clientName(r.clientId)} — ${taskName(r.taskId)}` : 'Timer stopped';
+  const label = r ? `Tracking: ${clientName(r.clientId)}${r.taskId?' — '+taskName(r.taskId):''}` : 'Timer stopped';
   tray.setToolTip(`GATP Time Tracker\n${label}`);
   tray.setContextMenu(Menu.buildFromTemplate([
     { label, enabled: false },
     { type: 'separator' },
     r ? { label: 'Stop timer', click: () => stopTimer() }
-      : { label: 'Start timer', enabled: !!(state.user && state.selection.clientId && state.selection.taskId), click: () => startTimer(state.selection) },
+      : { label: 'Start timer', enabled: !!(state.user && state.settingsLoaded && validSelection(state.selection,state.settings,state.clients,state.tasks)), click: () => startTimer(state.selection) },
     { label: 'Open tracker', click: showWindow },
     { label: 'My timesheet / dashboard', enabled: !!state.user, click: openDashboard },
     { type: 'separator' },
@@ -185,6 +189,8 @@ function sendState() {
     clients: state.clients.filter(c => c.active),
     tasks: state.tasks.filter(t => t.active),
     selection: state.selection,
+    taskSelectionEnabled: state.settings.task_selection_enabled === true,
+    workNotesEnabled: state.settings.work_notes_enabled === true,
     running: r && { ...r, seconds: runningSec },
     todaySeconds: state.todayServerSeconds + localSec + runningSec,
     slotActivity: state.slot && state.slot.tracked > 0 ? Math.round(100 * state.slot.active / state.slot.tracked) : null,
@@ -208,6 +214,7 @@ function sendState() {
 // ---------------------------------------------------------------- sign in
 async function afterSignIn(user) {
   Object.assign(saved, readJson(stateFile, {}));
+  if(saved.owner!==user.id)state.selection={clientId:null,taskId:null,note:''};
   state.user = { id: user.id, email: user.email };
   state.profile = null; state.settingsLoaded = false;
   state.screenshotPlan = saved.owner === user.id && saved.screenshotPlan?.start === blockStart(Date.now()) ? saved.screenshotPlan : null;
@@ -244,6 +251,7 @@ async function loadReferenceData() {
   if (s.data && p.data && typeof s.data.screenshot_frequency === 'number') {
     const prior = state.settings.screenshot_frequency;
     state.settings = effectiveSettings(s.data, p.data);
+    state.selection=normalizeSelection(state.selection,state.settings);
     state.settingsLoaded = true;
     if (state.running && prior !== state.settings.screenshot_frequency) {
       // Apply newly changed frequency at the next 10-minute boundary; disabling is immediate.
@@ -281,15 +289,15 @@ function clearGooglePending() {
   pendingGoogle=null;
 }
 
-ipcMain.handle('google-sign-in', async () => {
+async function startGoogleSignIn(expectedEmail=null,chooseAccount=false) {
   if (!supabase) return {error:'Tracker is not configured.'};
   if (state.user || pendingGoogle || authStarting || authExchange) return {error:'Sign-in is already in progress.'};
   authStarting=true;
   setAuthMessage('Opening Google in your browser…');
   try {
-    const attempt={expires:Date.now()+5*60_000,timer:null};
+    const attempt={expires:Date.now()+5*60_000,timer:null,expectedEmail};
     const {data,error}=await supabase.auth.signInWithOAuth({
-      provider:'google',options:{redirectTo:AUTH_CALLBACK,skipBrowserRedirect:true,queryParams:GOOGLE_QUERY}
+      provider:'google',options:{redirectTo:AUTH_CALLBACK,skipBrowserRedirect:true,queryParams:googleQuery(expectedEmail,chooseAccount)}
     });
     if(error || !data?.url || !isSupabaseAuthorizeUrl(data.url, config.supabaseUrl)) throw new Error(error?.message||'Google sign-in could not be started.');
     pendingGoogle=attempt;
@@ -304,7 +312,8 @@ ipcMain.handle('google-sign-in', async () => {
     setAuthMessage('Could not open Google sign-in. Please try again or contact your administrator.');
     return {error:authMessage};
   } finally {authStarting=false;sendState();}
-});
+}
+ipcMain.handle('google-sign-in',()=>startGoogleSignIn(null,true));
 
 ipcMain.handle('cancel-google-sign-in', ()=>{
   if(authExchange||authStarting)return {error:'Please wait for the sign-in request to finish.'};
@@ -314,6 +323,7 @@ ipcMain.handle('cancel-google-sign-in', ()=>{
 async function handleGoogleCallback(raw) {
   const parsed=parseGoogleCallback(raw);
   if(!parsed || !pendingGoogle || pendingGoogle.expires<Date.now() || authExchange || state.user)return;
+  const expectedEmail=pendingGoogle.expectedEmail;
   clearGooglePending();
   if(parsed.error){setAuthMessage(parsed.error);return;}
   authExchange=true;setAuthMessage('Finishing Google sign-in…');
@@ -321,6 +331,7 @@ async function handleGoogleCallback(raw) {
     const {data,error}=await supabase.auth.exchangeCodeForSession(parsed.code);
     if(error || !data?.user)throw new Error('Unable to verify the Google sign-in.');
     if(!isWorkEmail(data.user.email)) {await supabase.auth.signOut({scope:'local'});throw new Error('Only @gatpsolutions.com Google accounts are permitted.');}
+    if(expectedEmail&&data.user.email.toLowerCase()!==expectedEmail){await supabase.auth.signOut({scope:'local'});throw new Error('Choose the same GATP Google account as the website.');}
     const result=await finishLogin(data.user);
     setAuthMessage(result.error||'');
   } catch(e) {setAuthMessage(e.message||'Google sign-in could not be completed.');}
@@ -387,10 +398,11 @@ function flushSlot(final) {
   }
 }
 
-async function startTimer({ clientId, taskId, note }) {
-  if (!state.user || state.locked || !clientId || !taskId) return { error: 'Choose a client and a task first.' };
+async function startTimer(selection) {
+  const {clientId,taskId,note}=normalizeSelection(selection,state.settings);
+  if (!state.user || state.locked || !clientId) return { error: 'Choose a project first.' };
   if (state.profile?.active !== true || !state.settingsLoaded) return { error: state.error || 'Connect to the server to verify your account and tracking settings.' };
-  if (!state.clients.some(c => c.id === clientId && c.active) || !state.tasks.some(t => t.id === taskId && t.active && (t.client_id == null || t.client_id === clientId))) return { error: 'Select an active client and a valid task.' };
+  if (!validSelection({clientId,taskId,note},state.settings,state.clients,state.tasks)) return {error:state.settings.task_selection_enabled?'Select an active project and a valid task.':'Select an active project.'};
   if (state.running) await stopTimer();
   const now = Date.now();
   state.selection = { clientId, taskId, note: note || '' };
@@ -428,12 +440,14 @@ async function stopTimer(at = Date.now()) {
 ipcMain.handle('start', (_e, sel) => startTimer(sel));
 ipcMain.handle('stop', () => stopTimer());
 ipcMain.handle('select', async (_e, sel) => {
-  state.selection = { ...state.selection, ...sel };
+  state.selection = normalizeSelection({...state.selection,...sel},state.settings);
   persist();
-  // switching client or task while running starts a new entry, like Hubstaff
-  const r = state.running;
-  if (r && sel.clientId && sel.taskId && (sel.clientId !== r.clientId || sel.taskId !== r.taskId)) {
-    await startTimer(state.selection);
+  // A project switch closes the old entry and starts a new valid one. When
+  // tasks are enabled and a new task is needed, wait for the user to start.
+  const r=state.running;
+  if(r&&(state.selection.clientId!==r.clientId || (state.settings.task_selection_enabled&&state.selection.taskId!==r.taskId))){
+    if(validSelection(state.selection,state.settings,state.clients,state.tasks)) await startTimer(state.selection);
+    else await stopTimer();
   }
   updateTray(); sendState();
 });
@@ -622,11 +636,27 @@ async function quitApp() {
 // macOS delivers registered URLs via open-url; Windows uses a second instance
 // and command-line arguments. Do not exchange any code unless this instance
 // started a matching PKCE sign-in.
-app.on('open-url',(event,url)=>{event.preventDefault();handleGoogleCallback(url).catch(()=>{});});
+function handleDesktopLink(raw) {
+  const launch=parseLaunchLink(raw);
+  if(launch){
+    if(!appReadyForAuth){pendingLaunchEmail=launch.email;return;}
+    showWindow();
+    if(state.user){
+      if(state.user.email.toLowerCase()!==launch.email){
+        dialog.showMessageBox(win,{type:'info',message:'A different GATP account is signed in.',detail:'Sign out in the desktop tracker, then open it again using the correct work account.'}).catch(()=>{});
+      }
+      return;
+    }
+    startGoogleSignIn(launch.email,false).catch(()=>{});
+  } else if(parseGoogleCallback(raw)) handleGoogleCallback(raw).catch(()=>{});
+}
+app.on('open-url',(event,url)=>{event.preventDefault();handleDesktopLink(url);});
 app.on('second-instance',(_event,argv)=>{
   showWindow();
-  for(const arg of argv)if(parseGoogleCallback(arg))handleGoogleCallback(arg).catch(()=>{});
+  for(const arg of argv)handleDesktopLink(arg);
 });
+for(const arg of process.argv){const launch=parseLaunchLink(arg);if(launch)pendingLaunchEmail=launch.email;}
+
 app.on('activate', showWindow);
 app.on('before-quit', () => { clearGooglePending(); quitting = true; if (state.running) stopTimer(); });
 app.on('window-all-closed', e => e.preventDefault());
@@ -653,6 +683,16 @@ app.whenReady().then(async () => {
     });
   }
 
+  appReadyForAuth=true;
+  if(pendingLaunchEmail){
+    const email=pendingLaunchEmail;pendingLaunchEmail=null;
+    handleDesktopLink(AUTH_PROTOCOL+'://auth/start?email='+encodeURIComponent(email));
+  } else if(supabase&&!state.user&&!process.argv.includes('--hidden')&&!saved.googleAutoStarted){
+    // A visible first launch starts Google's official flow exactly once.
+    // Cancellation is respected; later retries require the login button.
+    saved.googleAutoStarted=true;persist();
+    startGoogleSignIn(null,false).catch(()=>{});
+  }
   setInterval(() => tick().catch(e => log.error('tick', e)), 1000);
   setInterval(() => outbox.flush(), 15000);
   setInterval(() => { if (state.user) { loadReferenceData().catch(e => log.error('Settings refresh failed', e.message)); refreshToday().catch(() => {}); } }, 15000);

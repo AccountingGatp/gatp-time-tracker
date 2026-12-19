@@ -49,7 +49,11 @@ function render(s) {
 
   const clientId = s.selection.clientId;
   const taskId = s.selection.taskId;
-  fillSelect($('client'), s.clients, clientId, 'Choose a client…');
+  const query=$('project-search').value.trim().toLowerCase();
+  const projects=s.clients.filter(p=>p.id===clientId||!query||p.name.toLowerCase().includes(query));
+  fillSelect($('client'),projects,clientId,'Choose a project…');
+  $('task-field').hidden=!s.taskSelectionEnabled;
+  $('note-field').hidden=!s.workNotesEnabled;
   const tasks = s.tasks.filter(t => t.client_id == null || t.client_id === Number($('client').value));
   fillSelect($('task'), tasks, taskId, 'Choose a task…');
   if (!editingNote) $('note').value = s.running ? s.running.note : (s.selection.note || '');
@@ -59,12 +63,12 @@ function render(s) {
   $('clock').textContent = fmt(r ? r.seconds : 0);
   $('now-label').textContent = r
     ? (s.idle != null ? `Idle for ${s.idle} min…`
-       : !s.selection.taskId ? 'Choose a task to switch' : `${nameOf(s.clients, r.clientId)} · ${nameOf(s.tasks, r.taskId)}`)
+       : `${nameOf(s.clients,r.clientId)}${r.taskId&&s.taskSelectionEnabled?' · '+nameOf(s.tasks,r.taskId):''}`)
     : 'Timer stopped';
   const go = $('btn-go');
   go.textContent = r ? 'Stop' : 'Start';
   go.classList.toggle('stop', !!r);
-  go.disabled = !r && (!s.canTrack || !($('client').value && $('task').value));
+  go.disabled = !r && (!s.canTrack || !($('client').value && (!s.taskSelectionEnabled || $('task').value)));
   $('activity-row').hidden = !r;
   const pct = s.slotActivity ?? 0;
   $('activity-pct').textContent = s.slotActivity == null ? '–' : `${pct}%`;
@@ -101,16 +105,17 @@ $('btn-cancel-google').onclick=async()=>{const res=await window.tracker.cancelGo
 
 $('btn-go').onclick = async () => {
   if (S.running) return window.tracker.stop();
-  const res = await window.tracker.start({ clientId: Number($('client').value), taskId: Number($('task').value), note: $('note').value.trim() });
+  const res = await window.tracker.start({ clientId: Number($('client').value), taskId: S.taskSelectionEnabled?Number($('task').value):null, note: S.workNotesEnabled?$('note').value.trim():'' });
   if (res?.error) alert(res.error);
 };
+$('project-search').oninput=()=>{if(S)render(S);};
 $('client').onchange = () => {
   $('task').dataset.sig = '';
   const clientId = Number($('client').value) || null;
-  const taskStillValid = S.tasks.some(t => t.id === Number($('task').value) && (t.client_id == null || t.client_id === clientId));
+  const taskStillValid = S.taskSelectionEnabled && S.tasks.some(t => t.id === Number($('task').value) && (t.client_id == null || t.client_id === clientId));
   window.tracker.select({ clientId, taskId: taskStillValid ? Number($('task').value) : null });
 };
-$('task').onchange = () => window.tracker.select({ clientId: Number($('client').value) || null, taskId: Number($('task').value) || null });
+$('task').onchange = () => window.tracker.select({ clientId: Number($('client').value) || null, taskId: S.taskSelectionEnabled?Number($('task').value)||null:null });
 $('note').onfocus = () => { editingNote = true; };
 $('note').onblur = () => { editingNote = false; window.tracker.select({ note: $('note').value.trim() }); };
 $('btn-dash').onclick = () => window.tracker.openDashboard();

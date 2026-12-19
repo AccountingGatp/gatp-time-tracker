@@ -1,4 +1,4 @@
-# GATP Time Tracker 1.4 — deployment and pilot guide
+# GATP Time Tracker 1.5 — deployment and pilot guide
 
 This package contains the original GATP Electron desktop tracker and its admin dashboard, updated for a shared Supabase project, randomized screenshots and GitHub Actions installer builds. It is an independent GATP design. There is no Hubstaff integration and the installer does not contain any Hubstaff code.
 
@@ -74,18 +74,18 @@ There are three separate jobs:
 - `tracker-macOS-arm64`: Apple Silicon Mac .dmg.
 - `tracker-macOS-x64`: Intel Mac .dmg.
 
-After a green successful run, open the run summary, scroll to **Artifacts**, download the appropriate artifact ZIP and extract the installer. Do not attempt to install the source ZIP. A version tag such as `v1.4.0` also triggers the workflow. Private repository runner minutes may be billable depending on your GitHub plan.
+After all builds succeed, the main-branch release job publishes the three native installer files as versioned GitHub Release assets. Employees can download directly at https://tracker.gatpsolutions.com/?download=1 after Google sign-in, without a GitHub account. Assets are public binaries; verified company Google sessions remain necessary to access the application. GitHub Actions artifacts are only a fallback. Do not attempt to install the source ZIP. A version tag such as `v1.5.0` also triggers the workflow. Private repository runner minutes may be billable depending on your GitHub plan.
 
 This package is source, not signed installers. The actual native builds must complete on GitHub's Windows/macOS runners. For a reliable organization-wide rollout, arrange Windows code signing and macOS signing/notarization through IT. Review any unsigned-build warning rather than bypassing security controls. macOS also requires the employee to grant Screen Recording in System Settings for screenshot functionality.
 
 ## 5. Sign in and manage people
 
-1. Install and open the tracker on the test admin computer. Choose Continue with Google and select your GATP Google work account in the system browser.
+1. Install and open the tracker on the test admin computer. First visible launch opens Google in the system browser; if needed, click Continue with Google. The download page also offers Open desktop tracker, which hints the verified work email and requires the same account in the PKCE flow.
 2. Sign in at the Vercel admin URL. Create clients and tasks under **Clients & tasks**.
 3. Employees use Continue with Google and choose their GATP work account; they automatically appear in **Team** after verified sign-in. Admins can deactivate/reactivate accounts and correct time (Timesheets → person → Edit/History). Assign manager only when all-team report access is intended.
 4. In **Settings**, set screenshot frequency, blur, notifications, multi-monitor capture, idle threshold and app usage. In **Team → Tracking** you can override settings for an individual employee. The company-wide master screenshot switch overrides all employee settings.
 5. Before testing or rollout, inform each employee clearly in writing about what information is collected, what the settings are, who can view it and how long it is retained. Confirm authorization for the company devices and obtain any required acknowledgment. Avoid using this tracker on personal devices or sensitive screens. The app shows a tracking notice, visible timer and configured screenshot frequency, and provides a Stop button. Employees cannot remove recorded screenshots or edit historical activity. Provide an administrator contact for correction and privacy requests.
-6. Employees select a client and task and press Start. They do not manually upload or capture screenshots. Close/Minimize retains the visible tray tracking indicator while tracking. Locking, sleep, idle timeout and system shutdown stop the timer; restart explicitly after returning. Deactivation blocks server access immediately; an online desktop client stops when refreshed (about 15 seconds). An offline device can only learn about deactivation when it reconnects.
+6. Employees select a project and press Start. In Settings → Timer entry fields the admin can enable task selection and work notes independently. Both are off by default. They do not manually upload or capture screenshots. Close/Minimize retains the visible tray tracking indicator while tracking. Locking, sleep, idle timeout and system shutdown stop the timer; restart explicitly after returning. Deactivation blocks server access immediately; an online desktop client stops when refreshed (about 15 seconds). An offline device can only learn about deactivation when it reconnects.
 
 ## 6. Behavior and limitations
 
