@@ -356,7 +356,7 @@ function renderTab() {
 }
 
 // ======================================================= Desktop downloads
-const RELEASE_BASE='https://github.com/AccountingGatp/gatp-time-tracker/releases/download/v1.7.0/';
+const RELEASE_BASE='https://github.com/AccountingGatp/gatp-time-tracker/releases/latest/download/';
 const INSTALLERS=[
   {name:'Windows',detail:'Windows 10/11 · 64-bit (.exe)',file:'GATP-Time-Tracker-Windows-x64.exe'},
   {name:'Mac · Apple Silicon',detail:'M-series Macs (.dmg)',file:'GATP-Time-Tracker-macOS-arm64.dmg'},
@@ -372,7 +372,7 @@ async function downloadsTab(main){
     <div class="card"><h2>After installation</h2><p>Open the tracker using the button below to connect the same GATP work email. Google may ask you to choose your account or verify your identity.</p>
     <a class="btn primary" style="display:inline-block;text-decoration:none" href="gatptime://auth/start?email=${encodeURIComponent(email)}">Open desktop tracker</a>
     <p class="muted">Choose your project and press Start. Automatic tracking only starts after you press Start. If the app is not installed, download and install it first.</p></div>
-    <p class="muted">Version 1.7.0. Pilot installers are not yet code-signed; consult your IT administrator if your operating system shows a publisher warning.</p>
+    <p class="muted">Latest desktop release. Pilot installers are not yet code-signed; consult your IT administrator if your operating system shows a publisher warning.</p>
     </section>`;
 }
 async function loadEntries() {
