@@ -106,10 +106,10 @@ export class Outbox {
         let row = item.row;
         if (fs.existsSync(item.file)) {
           ({ error } = await client.storage.from(item.bucket).upload(item.path, fs.readFileSync(item.file),
-            { contentType: 'image/jpeg', upsert: true }));
-          if (error) return isNetworkError(error) ? 'retry' : (error.message || 'Screenshot upload rejected');
+            { contentType: 'image/jpeg', upsert: false }));
+          if (error && !isDuplicateStorage(error)) return isNetworkError(error) ? 'retry' : (error.message || 'Screenshot upload rejected');
         } else {
-          row = { ...row, storage_path: null, deleted_by_user: true };
+          return 'Screenshot file unavailable; IT review required';
         }
         ({ error } = await client.from('screenshots').insert(row));
         if (error?.code === '23505') error = null;
@@ -118,7 +118,8 @@ export class Outbox {
         if (!fs.existsSync(item.file)) return 'ok';                  // deleted before upload
         const body = fs.readFileSync(item.file);
         ({ error } = await client.storage.from(item.bucket)
-          .upload(item.path, body, { contentType: 'image/jpeg', upsert: true }));
+          .upload(item.path, body, { contentType: 'image/jpeg', upsert: false }));
+        if (isDuplicateStorage(error)) error = null;
         if (!error) { try { fs.unlinkSync(item.file); } catch {} }
       } else if (item.type === 'remove') {
         ({ error } = await client.storage.from(item.bucket).remove([item.path]));
@@ -143,3 +144,5 @@ function isNetworkError(error) {
   if (typeof error.code === 'string' && error.code) return false;
   return status === 0 || status === 401 || status === 408 || status === 429 || status >= 500;
 }
+
+function isDuplicateStorage(error) { return !!error && (String(error.statusCode || error.status || '') === '409' || /already exists|duplicate/i.test(error.message || '')); }

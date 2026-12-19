@@ -124,6 +124,7 @@ const bridge = window.TRACKER_BRIDGE || null;
 const deployConfig = window.GATP_CONFIG || null;
 let cfg = bridge?.supabaseUrl ? bridge : deployConfig?.supabaseUrl ? deployConfig : (() => { try { return JSON.parse(localStorage.getItem('gatp-config') || 'null'); } catch { return null; } })();
 let sb = null, me = null, isAdmin = false, canAdmin = false;
+let profilePoll = false;
 let people = [], clients = [], tasks = [], settings = {};
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
@@ -148,71 +149,47 @@ function setupScreen() {
   };
 }
 
-function loginScreen(msg = '', registering = false, initialEmail = '') {
-  const canRegister = !bridge && !!deployConfig;
+function loginScreen(msg = '', mode = 'email', initialEmail = '') {
+  me = null; isAdmin = canAdmin = false;
+  const code = mode === 'code', password = mode === 'password';
   app.innerHTML = `<div class="auth"><h1>GATP Time Tracker</h1>
-    <p class="muted">${registering ? 'Create your account with an invited work email. You may need to verify your email before signing in.' : 'Sign in with the same email and password you use in the tracker app.'}</p>
-    <label for="e">Work email</label>
-    <input id="e" type="email" placeholder="Work email" autocomplete="username" required value="${esc(initialEmail)}">
-    <label for="p">Password</label>
-    <input id="p" type="password" placeholder="${registering ? 'Choose at least 8 characters' : 'Password'}" autocomplete="${registering ? 'new-password' : 'current-password'}" required>
-    ${registering ? '<label for="p2">Confirm password</label><input id="p2" type="password" autocomplete="new-password" placeholder="Enter password again" required>' : ''}
+    <p class="muted">${code ? 'Enter the one-time code sent to your work email.' : password ? 'Sign in with your existing account password.' : 'Enter your GATP work email. Your account will be created automatically after your first verified sign-in.'}</p>
+    <label for="e">Work email</label><input id="e" type="email" autocomplete="email" required placeholder="name@gatpsolutions.com" value="${esc(initialEmail)}" ${code ? 'readonly' : ''}>
+    ${code ? '<label for="v">Verification code</label><input id="v" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit code">' : password ? '<label for="v">Password</label><input id="v" type="password" autocomplete="current-password">' : ''}
     <div class="msg" id="m" role="status" aria-live="polite">${esc(msg)}</div>
-    <button class="btn primary" id="go">${registering ? 'Create my account' : 'Sign in'}</button>
-    ${canRegister ? `<button class="link" id="toggle">${registering ? 'Already registered? Sign in' : 'First time? Create my account'}</button>` : ''}
+    <button class="btn primary" id="go">${code ? 'Verify and sign in' : password ? 'Sign in' : 'Send login code'}</button>
+    ${code ? '<button class="link" id="resend">Send another code</button>' : ''}
+    <button class="link" id="toggle">${code || password ? 'Use email login' : 'Sign in with existing password'}</button>
     ${(bridge || deployConfig) ? '' : '<button class="link" id="reset" style="font-size:12px">Use a different Supabase project</button>'}</div>`;
-  const emailInput = document.getElementById('e');
-  const passwordInput = document.getElementById('p');
-  const button = document.getElementById('go');
-  const note = document.getElementById('m');
+  const emailInput = document.getElementById('e'), button = document.getElementById('go'), note = document.getElementById('m'), value = document.getElementById('v');
   const toggle = document.getElementById('toggle');
-  if (toggle) toggle.onclick = () => loginScreen('', !registering, emailInput.value.trim());
+  const resend = document.getElementById('resend');
+  toggle.onclick = () => loginScreen('', mode === 'email' ? 'password' : 'email', emailInput.value.trim());
+  const requestCode = async (email) => {
+    const {error} = await sb.auth.signInWithOtp({email,options:{shouldCreateUser:true}});
+    if (error) {note.textContent = error.message;return;}
+    loginScreen('Check your inbox for the six-digit code.','code',email);
+  };
   const go = async () => {
     if (button.disabled) return;
-    const email = emailInput.value.trim().toLowerCase(), password = passwordInput.value;
-    if (!email || !emailInput.checkValidity() || !password) { note.textContent = 'Enter a valid work email and password.'; return; }
-    if (registering && password.length < 8) { note.textContent = 'Choose a password of at least 8 characters.'; return; }
-    if (registering && password !== document.getElementById('p2').value) { note.textContent = 'Passwords do not match.'; return; }
-    button.disabled = true;
-    if (toggle) toggle.disabled = true;
-    note.textContent = registering ? 'Creating your account…' : 'Signing in…';
+    const email = emailInput.value.trim().toLowerCase();
+    if (!emailInput.checkValidity() || !/^[^@\s]+@gatpsolutions\.com$/.test(email)) {note.textContent='Use your @gatpsolutions.com work email.';return;}
+    if (code && !/^\d{6}$/.test(value.value.trim())) {note.textContent='Enter the six-digit code.';return;}
+    if (password && !value.value) {note.textContent='Enter your existing password.';return;}
+    button.disabled = toggle.disabled = true; if(resend)resend.disabled=true;
+    note.textContent = code || password ? 'Signing in…' : 'Sending login code…';
     try {
-      if (registering) {
-        const { data, error } = await sb.auth.signUp({
-          email, password,
-          options: { emailRedirectTo: window.location.origin + '/' }
-        });
-        if (error) {
-          note.textContent = /database error|not been invited/i.test(error.message)
-            ? 'This email is not authorized to create an account. Contact your administrator.' : error.message;
-          return;
-        }
-        if (data.session) {
-          await sb.auth.signOut({ scope: 'local' });
-          loginScreen('Account created. You can now sign in.', false, email);
-        } else {
-          loginScreen('Check your email for a confirmation link. After verifying, return here and sign in with your chosen password.', false, email);
-        }
-      } else {
-        const { error } = await sb.auth.signInWithPassword({ email, password });
-        if (error) {
-          note.textContent = error.message === 'Invalid login credentials'
-            ? 'Wrong email or password. If you have not registered yet, choose “First time? Create my account”.' : error.message;
-        } else {
-          await start();
-        }
-      }
-    } catch {
-      note.textContent = 'Unable to connect. Check your internet connection and try again.';
-    } finally {
-      button.disabled = false;
-      if (toggle) toggle.disabled = false;
-    }
+      if (!code && !password) return await requestCode(email);
+      const {error} = code ? await sb.auth.verifyOtp({email,token:value.value.trim(),type:'email'}) : await sb.auth.signInWithPassword({email,password:value.value});
+      if (error) {note.textContent=error.message;return;}
+      await start();
+    } catch {note.textContent='Unable to connect. Please try again.';}
+    finally {button.disabled=toggle.disabled=false;if(resend)resend.disabled=false;}
   };
-  button.onclick = go;
-  passwordInput.onkeydown = e => { if (e.key === 'Enter' && !registering) go(); };
-  if (registering) document.getElementById('p2').onkeydown = e => { if (e.key === 'Enter') go(); };
-  const r = document.getElementById('reset'); if (r) r.onclick = () => { try { localStorage.removeItem('gatp-config'); } catch {} cfg = null; boot(); };
+  button.onclick=go;
+  (value || emailInput).onkeydown=e=>{if(e.key==='Enter')go();};
+  if(resend)resend.onclick=async()=>{if(button.disabled)return;button.disabled=resend.disabled=toggle.disabled=true;try{await requestCode(emailInput.value.trim().toLowerCase());}catch{note.textContent='Unable to send a new code.';}finally{button.disabled=resend.disabled=toggle.disabled=false;}};
+  const r=document.getElementById('reset');if(r)r.onclick=()=>{try{localStorage.removeItem('gatp-config');}catch{}cfg=null;boot();};
 }
 
 async function boot() {
@@ -228,14 +205,22 @@ async function start() {
   const { data: { user } } = await sb.auth.getUser();
   if (!user) return loginScreen();
   const { data: prof } = await sb.from('profiles').select('*').eq('id', user.id).maybeSingle();
-  if (!prof || !prof.active) { await sb.auth.signOut(); return loginScreen('Account unavailable or deactivated. Contact your administrator.'); }
+  if (!prof || !prof.active) { await sb.auth.signOut({scope:'local'}); return loginScreen('Account unavailable or deactivated. Contact your administrator.'); }
   me = prof;
   isAdmin = ['admin', 'manager'].includes(me.role);
   canAdmin = me.role === 'admin';
-  if (deployConfig && !bridge && !isAdmin) { await sb.auth.signOut(); return loginScreen('This web dashboard is for administrators and managers. Use the desktop app for your own timesheet.'); }
   if (!canAdmin && ['team','clients','settings'].includes(F.tab)) F.tab = 'timesheets';
+  if (!isAdmin) { F.person=''; F.shotPerson=''; }
   await loadRefs();
   renderShell();
+  if (!profilePoll) { profilePoll=true; setInterval(async()=>{
+    if(!me)return;
+    const id=me.id;
+    const {data,error}=await sb.from('profiles').select('active,role').eq('id',id).maybeSingle();
+    if(me?.id!==id||error)return;
+    if(!data?.active) {closeDrawer();await sb.auth.signOut({scope:'local'});loginScreen('Account deactivated. Contact your administrator.');}
+    else if(data.role!==me.role){closeDrawer();await start();}
+  },15000);}
 }
 
 async function loadRefs() {
@@ -316,7 +301,7 @@ function renderShell() {
     <div class="filters" id="filters"></div>
     <main id="main"></main>`;
   app.querySelectorAll('nav button').forEach(b => b.onclick = () => { F.tab = b.dataset.tab; renderShell(); });
-  document.getElementById('signout').onclick = async () => { await sb.auth.signOut(); loginScreen(); };
+  document.getElementById('signout').onclick = async () => { closeDrawer(); await sb.auth.signOut({scope:'local'}); loginScreen(); };
   renderFilters();
   renderTab();
 }
@@ -329,7 +314,7 @@ function renderFilters() {
   const cur = t === 'screenshots' ? F.shotPerson : F.person;
   const personSel = isAdmin ? `<label>Person <select id="f-person">
       ${t === 'screenshots' ? '' : '<option value="">Everyone</option>'}
-      ${people.filter(p => p.active || p.id === cur).map(p => `<option value="${p.id}" ${cur === p.id ? 'selected' : ''}>${esc(p.full_name || p.email)}</option>`).join('')}
+      ${people.map(p => `<option value="${p.id}" ${cur === p.id ? 'selected' : ''}>${esc(p.full_name || p.email)}</option>`).join('')}
     </select></label>` : '';
   if (t === 'screenshots') {
     el.innerHTML = `${personSel}<label>Day <input type="date" id="f-day" value="${F.shotDay}"></label>
@@ -441,28 +426,55 @@ function openPerson(userId, entries) {
         <td>${esc(e.client_name || '(no client)')}<div class="muted">${esc(e.task_name || '')}${e.note ? ' · ' + esc(e.note) : ''}</div></td>
         <td class="num">${hm(e.seconds)}</td><td>${act(e.activity_pct)}</td>
         <td>${e.source === 'manual' ? '<span class="tag manual">manual</span>' : ''}</td>
-        ${canAdmin ? `<td><button class="btn small danger" data-del="${e.id}">Delete</button></td>` : ''}
+        ${canAdmin ? `<td>${e.is_running ? '<span class="muted">Running</span>' : `<button class="btn small" data-edit="${e.id}">Edit</button>`} <button class="btn small" data-history="${e.id}">History</button></td>` : ''}
       </tr>`).join('')}</tbody></table></div>`).join('') || '<div class="empty">No entries.</div>'}`);
   d.querySelector('#x').onclick = closeDrawer;
-  d.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
-    if (!confirm('Delete this time entry? Its activity, apps and screenshots are deleted too.')) return;
-    const { data: shots } = await sb.from('screenshots').select('storage_path').eq('time_entry_id', b.dataset.del).not('storage_path', 'is', null);
-    if (shots?.length) await sb.storage.from('screenshots').remove(shots.map(s => s.storage_path));
-    const { error } = await sb.from('time_entries').delete().eq('id', b.dataset.del);
-    if (error) return toast(error.message);
-    toast('Entry deleted'); closeDrawer(); renderTab();
-  });
+  d.querySelectorAll('[data-edit]').forEach(b=>b.onclick=()=>editTimeForm(entries.find(e=>e.id===b.dataset.edit)));
+  d.querySelectorAll('[data-history]').forEach(b=>b.onclick=()=>timeHistory(b.dataset.history));
+}
+
+async function timeHistory(id) {
+  if(!canAdmin)return;
+  const {data,error}=await sb.from('time_entry_audit').select('*').eq('entry_id',id).order('changed_at',{ascending:false});
+  if(error)return toast(error.message);
+  const format=r=>r ? `${esc(new Date(r.started_at).toLocaleString())} – ${esc(r.ended_at?new Date(r.ended_at).toLocaleString():'Running')}`:'—';
+  const d=drawer(`<h2>Time correction history</h2>${(data||[]).map(r=>`<div class="card"><b>${esc(r.action.replaceAll('_',' '))}</b><p class="muted">${esc(personName(r.actor_id))} · ${esc(new Date(r.changed_at).toLocaleString())}</p><p>${esc(r.reason||'')}</p><p>Before: ${format(r.before_values)}</p><p>After: ${format(r.after_values)}</p></div>`).join('')||'<p class="muted">No administrator changes recorded.</p>'}<button class="btn" id="history-close">Close</button>`);
+  d.querySelector('#history-close').onclick=closeDrawer;
+}
+
+function editTimeForm(entry) {
+  if(!canAdmin||!entry||entry.is_running)return;
+  const localInput=iso=>{const x=new Date(iso);return dayKey(x)+'T'+pad(x.getHours())+':'+pad(x.getMinutes())+':'+pad(x.getSeconds());};
+  const d=drawer(`<h2>Edit recorded time</h2><p class="muted">${esc(personName(entry.user_id))} · ${esc(entry.client_name||'No client')} · ${esc(entry.task_name||'No task')}</p>
+    <div class="form-row"><label>Start <input type="datetime-local" step="1" id="edit-start" value="${localInput(entry.started_at)}"></label></div>
+    <div class="form-row"><label>End <input type="datetime-local" step="1" id="edit-end" value="${localInput(entry.effective_end)}"></label></div>
+    <label>Reason for correction<textarea id="edit-reason" placeholder="Explain why the time needs to be changed"></textarea></label>
+    <p class="muted">Existing screenshots and activity records are preserved. The original and corrected time will be recorded in the audit history.</p>
+    <div class="form-row"><button class="btn primary" id="edit-save">Save correction</button><button class="btn" id="edit-cancel">Cancel</button></div>`);
+  d.querySelector('#edit-cancel').onclick=closeDrawer;
+  const save=d.querySelector('#edit-save');
+  save.onclick=async()=>{
+    const start=new Date(d.querySelector('#edit-start').value),end=new Date(d.querySelector('#edit-end').value),reason=d.querySelector('#edit-reason').value.trim();
+    if(!(end>start)||!reason)return toast('Enter a valid time range and a correction reason.');
+    save.disabled=true;
+    try {
+      const {error,data}=await sb.from('time_entries').update({started_at:start.toISOString(),ended_at:end.toISOString(),last_seen_at:end.toISOString(),correction_reason:reason}).eq('id',entry.id).select('id');
+      if(error||!data?.length)return toast(error?.message||'Time correction denied');
+      closeDrawer();toast('Time corrected');renderTab();
+    }finally{save.disabled=false;}
+  };
 }
 
 function manualForm() {
+  if (!canAdmin) return;
   const today = dayKey(new Date());
   const d = drawer(`<h2>Add time manually</h2><p class="muted">For calls, meetings or work done away from the computer. Marked as “manual” in reports.</p>
-    <div class="form-row"><label>Person <select id="m-p">${people.filter(p => p.active).map(p => `<option value="${p.id}" ${F.person === p.id ? 'selected' : ''}>${esc(p.full_name || p.email)}</option>`).join('')}</select></label></div>
+    <div class="form-row"><label>Person <select id="m-p">${people.map(p => `<option value="${p.id}" ${F.person === p.id ? 'selected' : ''}>${esc(p.full_name || p.email)}</option>`).join('')}</select></label></div>
     <div class="form-row"><label>Client <select id="m-c">${clients.filter(c => c.active).map(c => `<option value="${c.id}">${esc(c.name)}</option>`).join('')}</select></label>
       <label>Task <select id="m-t"></select></label></div>
     <div class="form-row"><label>Date <input type="date" id="m-d" value="${today}"></label>
       <label>From <input type="time" id="m-s" value="09:00"></label><label>To <input type="time" id="m-e" value="10:00"></label></div>
-    <div class="form-row"><input id="m-n" placeholder="Note (optional)" style="flex:1"></div>
+    <div class="form-row"><input id="m-n" placeholder="Reason for adding time (required)" style="flex:1"></div>
     <div class="form-row"><button class="btn primary" id="m-save">Save</button><button class="btn" id="m-cancel">Cancel</button></div>`);
   const fillTasks = () => { const c = Number(d.querySelector('#m-c').value); d.querySelector('#m-t').innerHTML = tasks.filter(t => t.active && (t.client_id == null || t.client_id === c)).map(t => `<option value="${t.id}">${esc(t.name)}</option>`).join(''); };
   d.querySelector('#m-c').onchange = fillTasks; fillTasks();
@@ -471,9 +483,11 @@ function manualForm() {
     const day = d.querySelector('#m-d').value;
     const s = new Date(`${day}T${d.querySelector('#m-s').value}`), e = new Date(`${day}T${d.querySelector('#m-e').value}`);
     if (!(e > s)) return toast('End time must be after start time');
+    const reason=d.querySelector('#m-n').value.trim();
+    if(!reason||!d.querySelector('#m-p').value||!d.querySelector('#m-c').value) return toast('Select a person and client, and enter a reason.');
     const { error } = await sb.from('time_entries').insert({
       user_id: d.querySelector('#m-p').value, client_id: Number(d.querySelector('#m-c').value), task_id: Number(d.querySelector('#m-t').value) || null,
-      started_at: s.toISOString(), ended_at: e.toISOString(), last_seen_at: e.toISOString(), note: d.querySelector('#m-n').value || null, source: 'manual',
+      started_at: s.toISOString(), ended_at: e.toISOString(), last_seen_at: e.toISOString(), note: reason, correction_reason: reason, source: 'manual',
     });
     if (error) return toast(error.message);
     toast('Time added'); closeDrawer(); renderTab();
@@ -628,56 +642,34 @@ async function apps(main) {
 
 // ======================================================= Team (admin)
 async function team(main) {
-  const { data: invites } = await sb.from('allowed_emails').select('*').order('email');
   await loadRefs();
-  const byEmail = new Map(people.map(p => [p.email.toLowerCase(), p]));
-  const rows = [
-    ...people.map(p => ({ kind: 'member', ...p })),
-    ...(invites || []).filter(i => !byEmail.has(i.email.toLowerCase())).map(i => ({ kind: 'invite', email: i.email, full_name: i.full_name, role: i.role })),
-  ].sort((a, b) => (a.full_name || a.email).localeCompare(b.full_name || b.email));
-
-  main.innerHTML = `<div class="grid2">
-    <div class="card"><h2>Team <span class="muted" style="font-weight:400">${people.filter(p => p.active).length} active · ${rows.filter(r => r.kind === 'invite').length} invited, not signed up yet</span></h2>
-      <table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th></th></tr></thead><tbody>
-      ${rows.map(r => `<tr><td>${esc(r.full_name || '')}</td><td>${esc(r.email)}</td>
-        <td><select data-role="${esc(r.kind === 'member' ? r.id : r.email)}" data-kind="${r.kind}" ${r.kind === 'member' && r.id === me.id ? 'disabled' : ''}>
-          ${['member', 'manager', 'admin'].map(x => `<option ${r.role === x ? 'selected' : ''}>${x}</option>`).join('')}</select></td>
-        <td>${r.kind === 'invite' ? '<span class="tag">Invited</span>' : r.active ? '<span class="tag" style="background:#e8f5ec;color:#14532d">Active</span>' : '<span class="tag">Deactivated</span>'}</td>
-        <td>${r.kind === 'member' ? `<button class="btn small" data-track="${r.id}">Tracking</button> ` : ''}${r.kind === 'invite' ? `<button class="btn small danger" data-uninvite="${esc(r.email)}">Remove</button>`
-          : r.id === me.id ? '' : `<button class="btn small" data-active="${r.id}" data-on="${r.active ? 0 : 1}">${r.active ? 'Deactivate' : 'Reactivate'}</button>`}</td></tr>`).join('')}
-      </tbody></table></div>
-    <div class="card"><h2>Invite people</h2>
-      <p class="muted">One person per line: <b>Name, email</b>. They then open the tracker app, enter that email, choose a password and click “Create my account”.</p>
-      <textarea id="inv" placeholder="Sunil Kumar, sunil@gatpsolutions.com&#10;Eshwar Rao, eshwar@gatpsolutions.com"></textarea>
-      <div class="form-row"><label>Role <select id="inv-role"><option>member</option><option>manager</option><option>admin</option></select></label>
-        <button class="btn primary" id="inv-go">Invite</button></div>
-      <p class="muted" style="font-size:12px">Managers have read-only reporting access to the entire team. Administrators manage people, time, clients and tracking settings.</p></div></div>`;
-
-  main.querySelector('#inv-go').onclick = async () => {
-    const role = main.querySelector('#inv-role').value;
-    const list = main.querySelector('#inv').value.split('\n').map(l => l.trim()).filter(Boolean).map(l => {
-      const email = (l.match(/[^\s,<>;]+@[^\s,<>;]+/) || [])[0];
-      const name = l.replace(email || '', '').replace(/[,<>;]/g, ' ').trim();
-      return email && { email: email.toLowerCase(), full_name: name || null, role };
-    }).filter(Boolean);
-    if (!list.length) return toast('No email addresses found');
-    const { error } = await sb.from('allowed_emails').upsert(list, { onConflict: 'email' });
-    if (error) return toast(error.message);
-    toast(`${list.length} invited`); renderTab();
-  };
-  main.querySelectorAll('[data-role]').forEach(s => s.onchange = async () => {
-    const q = s.dataset.kind === 'member' ? sb.from('profiles').update({ role: s.value }).eq('id', s.dataset.role) : sb.from('allowed_emails').update({ role: s.value }).eq('email', s.dataset.role);
-    const { error } = await q; toast(error ? error.message : 'Role updated');
+  const rows = [...people].sort((a,b)=>(a.full_name||a.email).localeCompare(b.full_name||b.email));
+  main.innerHTML = `<div class="card"><h2>Team <span class="muted" style="font-weight:400">${rows.filter(p=>p.active).length} active · ${rows.filter(p=>!p.active).length} deactivated</span></h2>
+    <p class="muted">Employees appear here automatically after their first verified GATP email sign-in. Deactivation blocks access and stops server-side tracking without deleting history.</p>
+    <div class="form-row"><input id="people-search" type="search" placeholder="Search name or email"><button class="btn small" id="people-refresh">Refresh</button></div>
+    <table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead><tbody>
+      ${rows.map(r=>`<tr data-search="${esc((r.full_name+' '+r.email).toLowerCase())}"><td>${esc(r.full_name||'')}</td><td>${esc(r.email)}</td>
+        <td><select data-role="${r.id}" ${r.id===me.id?'disabled':''}>${['member','manager','admin'].map(x=>`<option value="${x}" ${r.role===x?'selected':''}>${x==='member'?'Employee':x==='manager'?'Manager':'Admin'}</option>`).join('')}</select></td>
+        <td>${r.active?'<span class="tag" style="background:#e8f5ec;color:#14532d">Active</span>':'<span class="tag">Deactivated</span>'}</td>
+        <td><button class="btn small" data-view="${r.id}">Activity</button> <button class="btn small" data-track="${r.id}">Tracking</button>
+        ${r.id===me.id?'':`<button class="btn small" data-active="${r.id}" data-on="${r.active?0:1}">${r.active?'Deactivate':'Reactivate'}</button>`}</td></tr>`).join('')}
+      </tbody></table></div>`;
+  main.querySelector('#people-search').oninput=e=>main.querySelectorAll('[data-search]').forEach(tr=>tr.hidden=!tr.dataset.search.includes(e.target.value.trim().toLowerCase()));
+  main.querySelector('#people-refresh').onclick=()=>renderTab();
+  main.querySelectorAll('[data-role]').forEach(el=>el.onchange=async()=>{
+    const old=people.find(p=>p.id===el.dataset.role)?.role;
+    if (!confirm('Change this employee role?')) {el.value=old;return;}
+    const {error,data}=await sb.from('profiles').update({role:el.value}).eq('id',el.dataset.role).select('id');
+    if(error || !data?.length){toast(error?.message||'Role change denied');el.value=old;}else toast('Role updated');
   });
-  main.querySelectorAll('[data-active]').forEach(b => b.onclick = async () => {
-    const { error } = await sb.from('profiles').update({ active: b.dataset.on === '1' }).eq('id', b.dataset.active);
-    if (error) return toast(error.message); renderTab();
+  main.querySelectorAll('[data-active]').forEach(b=>b.onclick=async()=>{
+    if(!confirm(b.dataset.on==='1'?'Reactivate this account?':'Deactivate this account and stop tracking? Existing activity will be preserved.'))return;
+    const {error,data}=await sb.from('profiles').update({active:b.dataset.on==='1'}).eq('id',b.dataset.active).select('id');
+    if(error||!data?.length)return toast(error?.message||'Change denied');
+    toast(b.dataset.on==='1'?'Account reactivated':'Account deactivated');renderTab();
   });
-  main.querySelectorAll('[data-track]').forEach(b => b.onclick = () => employeeTracking(people.find(p => p.id === b.dataset.track)));
-  main.querySelectorAll('[data-uninvite]').forEach(b => b.onclick = async () => {
-    const { error } = await sb.from('allowed_emails').delete().eq('email', b.dataset.uninvite);
-    if (error) return toast(error.message); renderTab();
-  });
+  main.querySelectorAll('[data-track]').forEach(b=>b.onclick=()=>employeeTracking(people.find(p=>p.id===b.dataset.track)));
+  main.querySelectorAll('[data-view]').forEach(b=>b.onclick=()=>{F.person=b.dataset.view;F.tab='timesheets';renderShell();});
 }
 
 function employeeTracking(p) {
@@ -816,3 +808,4 @@ boot();
 </script>
 </body>
 </html>
+

@@ -68,7 +68,7 @@ function makeClient() {
 }
 supabase = makeClient();
 
-const outbox = new Outbox(dataDir, () => (state.user ? supabase : null), log, () => state.user?.id || null);
+const outbox = new Outbox(dataDir, () => (state.user && state.profile?.active === true ? supabase : null), log, () => state.user?.id || null);
 
 // ---------------------------------------------------------------- state
 const saved = readJson(stateFile, {});
@@ -209,6 +209,7 @@ async function afterSignIn(user) {
   state.todayLocal = {}; state.todayServerSeconds = 0;
   state.error = null;
   await loadReferenceData();
+  if (state.profile?.active !== true) { sendState(); return; }
   recoverUnfinished();
   await refreshToday();
   outbox.flush();
@@ -244,7 +245,9 @@ async function loadReferenceData() {
   else state.tasks = readJson(path.join(dataDir, 'tasks-cache.json'), state.tasks);
   if (state.profile && state.profile.active === false) {
     state.error = 'Your account has been deactivated. Please contact your manager.';
-    if (state.running) stopTimer();
+    if (state.running) { state.running=null;state.slot=null;state.idle={since:null,prompting:false};persist();updateTray(); }
+    if (dashWin && !dashWin.isDestroyed()) dashWin.destroy();
+    state.settingsLoaded=false;state.settings.screenshots_enabled=false;sendState();
   } else if (state.settingsLoaded) state.error = null;
 }
 
@@ -259,22 +262,31 @@ async function refreshToday() {
   state.todayServerSeconds = data.filter(e => !(e.id in state.todayLocal)).reduce((a, e) => a + (e.seconds || 0), 0);
 }
 
-ipcMain.handle('sign-in', async (_e, { email, password }) => {
-  const { data, error } = await supabase.auth.signInWithPassword({ email: email.trim(), password });
-  if (error) return { error: error.message === 'Invalid login credentials' ? 'Wrong email or password.' : error.message };
-  await afterSignIn(data.user);
-  return { ok: true };
+const workEmail = value => typeof value === 'string' && /^[^@\s]+@gatpsolutions\.com$/.test(value.trim().toLowerCase());
+ipcMain.handle('request-code', async (_e, {email}) => {
+  if (!supabase) return {error:'Tracker is not configured.'};
+  if (!workEmail(email)) return {error:'Use your @gatpsolutions.com work email.'};
+  const {error} = await supabase.auth.signInWithOtp({email:email.trim().toLowerCase(),options:{shouldCreateUser:true}});
+  return error ? {error:error.message} : {ok:true};
 });
-
-ipcMain.handle('sign-up', async (_e, { email, password }) => {
-  const { data, error } = await supabase.auth.signUp({ email: email.trim(), password });
-  if (error) {
-    const notInvited = /database error|not been invited/i.test(error.message);
-    return { error: notInvited ? 'This email has not been invited yet. Ask your manager to add it in the dashboard.' : error.message };
+async function finishLogin(user) {
+  await afterSignIn(user);
+  if (state.profile?.active !== true) {
+    await supabase.auth.signOut({scope:'local'});
+    state.user=null;state.profile=null;state.settingsLoaded=false;sendState();
+    return {error:'Account unavailable or deactivated. Contact your administrator.'};
   }
-  if (!data.session) return { error: 'Account created. Check your email to confirm it, then sign in.' };
-  await afterSignIn(data.user);
-  return { ok: true };
+  return {ok:true};
+}
+ipcMain.handle('verify-code', async (_e,{email,token})=>{
+  if (!supabase || !workEmail(email) || typeof token !== 'string' || !/^\d{6}$/.test(token.trim())) return {error:'Enter a valid GATP work email and six-digit code.'};
+  const {data,error}=await supabase.auth.verifyOtp({email:email.trim().toLowerCase(),token:token.trim(),type:'email'});
+  return error ? {error:error.message} : await finishLogin(data.user);
+});
+ipcMain.handle('sign-in', async (_e, { email, password }) => {
+  if (!supabase || !workEmail(email)) return {error:'Use your @gatpsolutions.com work email.'};
+  const {data,error}=await supabase.auth.signInWithPassword({email:email.trim().toLowerCase(),password});
+  return error ? {error:error.message} : await finishLogin(data.user);
 });
 
 ipcMain.handle('sign-out', async () => {
@@ -410,9 +422,10 @@ async function tick() {
   const idleLimit = Math.max(1, state.settings.idle_minutes || 5) * 60;
 
   if (idleSec >= idleLimit) {
-    if (!state.idle.since) { state.idle.since = now - idleSec * 1000; log.info('Idle since', iso(state.idle.since)); }
-  } else if (state.idle.since && idleSec < 3 && !state.idle.prompting) {
-    askAboutIdle();
+    const end = Math.max(r.startedAt, now - idleSec * 1000);
+    await stopTimer(end);
+    if (Notification.isSupported()) new Notification({title:'Timer stopped automatically',body:'Idle time was excluded. Ask your administrator if a correction is needed.',silent:true}).show();
+    return;
   }
 
   const secs = Math.max(0, Math.min(5, Math.round(gap / 1000)));
@@ -439,35 +452,6 @@ async function tick() {
     persist();
   }
   
-  sendState();
-}
-
-async function askAboutIdle() {
-  state.idle.prompting = true;
-  const r = state.running;
-  const since = state.idle.since;
-  const mins = Math.round((Date.now() - since) / 60000);
-  showWindow();
-  const { response } = await dialog.showMessageBox(win, {
-    type: 'question',
-    title: 'You were idle',
-    message: `No keyboard or mouse activity for ${mins} minute${mins === 1 ? '' : 's'}.`,
-    detail: `Since ${new Date(since).toLocaleTimeString()}. Was this work time (for example a call or a meeting)?`,
-    buttons: ['Discard idle time and continue', 'Keep idle time', 'Discard idle time and stop timer'],
-    defaultId: 0, cancelId: 1, noLink: true,
-  });
-  if (!state.running || state.running.id !== r.id) return;
-  if (response === 1) {
-    // The activity loop counts tracked elapsed seconds during the idle prompt.
-    // Keep means the elapsed time remains with zero activity during the idle period.
-    state.idle = { since: null, prompting: false };
-    log.info('Idle time kept', mins, 'min');
-  } else {
-    const sel = { clientId: r.clientId, taskId: r.taskId, note: r.note };
-    await stopTimer(since);
-    log.info('Idle time discarded', mins, 'min');
-    if (response === 0) await startTimer(sel);
-  }
   sendState();
 }
 
@@ -544,23 +528,11 @@ async function takeScreenshot() {
   state.lastShot = first;
   persist(); sendState();
   if (state.settings.notify_screenshots && Notification.isSupported()) {
-    new Notification({ title: 'Screenshot taken', body: 'You can delete it from the tracker window.', silent: true }).show();
+    new Notification({ title: 'Screenshot taken', body: 'Your screenshot has been captured and will sync automatically.', silent: true }).show();
   }
   log.info('Screenshot taken', selected.length, 'screen(s)');
   } finally { captureBusy = false; }
 }
-
-ipcMain.handle('delete-screenshot', () => {
-  const shot = state.lastShot;
-  if (!shot || shot.deleted) return;
-  for (const s of [shot, ...(shot.extra || [])]) {
-    try { fs.unlinkSync(s.file); } catch {}
-    outbox.add({ type: 'remove', bucket: 'screenshots', path: s.path });
-    outbox.add({ type: 'update', table: 'screenshots', id: s.id, patch: { storage_path: null, deleted_by_user: true } });
-  }
-  state.lastShot = { ...shot, deleted: true, thumb: null };
-  persist(); sendState();
-});
 
 // ---------------------------------------------------------------- misc IPC
 ipcMain.handle('get-state', () => { sendState(); });
@@ -630,7 +602,7 @@ app.whenReady().then(async () => {
   if (supabase) {
     try {
       const { data } = await supabase.auth.getSession();
-      if (data?.session?.user) await afterSignIn(data.session.user);
+      if (data?.session?.user) await finishLogin(data.session.user);
     } catch (e) { log.error('Session restore failed', e); }
     supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT') { if (state.running) stopTimer(); state.user = null; state.profile = null; state.settingsLoaded = false; state.lastShot = null; updateTray(); sendState(); }
@@ -640,7 +612,7 @@ app.whenReady().then(async () => {
 
   setInterval(() => tick().catch(e => log.error('tick', e)), 1000);
   setInterval(() => outbox.flush(), 15000);
-  setInterval(() => { if (state.user) { loadReferenceData().catch(e => log.error('Settings refresh failed', e.message)); refreshToday().catch(() => {}); } }, 60000);
+  setInterval(() => { if (state.user) { loadReferenceData().catch(e => log.error('Settings refresh failed', e.message)); refreshToday().catch(() => {}); } }, 15000);
   sendState();
   log.info('Started', app.getVersion(), process.platform);
 });

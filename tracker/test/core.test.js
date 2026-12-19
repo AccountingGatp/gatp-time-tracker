@@ -92,3 +92,13 @@ test('screenshot waits for successful upload and metadata before clearing local 
   await idle(q);assert.equal(q.pending,1);assert.ok(existsSync(file));assert.deepEqual(sent,['upload']);
   online=true;await q.flush();assert.deepEqual(sent,['upload','upload','metadata']);assert.equal(q.pending,0);assert.ok(!existsSync(file));
 });
+
+test('screenshot retry uses create-only storage; an existing object is not overwritten',async t=>{
+  const {writeFileSync,existsSync}=await import('node:fs');
+  const dir=testDir(t),file=path.join(dir,'shot.jpg');writeFileSync(file,'original');
+  let options, metadata=0;
+  const client={storage:{from:()=>({upload:async(_path,_body,opts)=>{options=opts;return {error:{statusCode:'409',message:'The resource already exists'}};}})},from:()=>({insert:async()=>{metadata++;return {error:null};}})};
+  const q=new Outbox(dir,()=>client,log,()=> 'one');
+  q.add({type:'screenshot',bucket:'screenshots',path:'one/test.jpg',file,row:{id:'s',user_id:'one',storage_path:'one/test.jpg'}});
+  await idle(q);assert.equal(options.upsert,false);assert.equal(metadata,1);assert.equal(q.pending,0);assert.equal(existsSync(file),false);
+});

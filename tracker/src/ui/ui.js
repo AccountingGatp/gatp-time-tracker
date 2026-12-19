@@ -71,7 +71,6 @@ function render(s) {
     if (shot.thumb && $('shot-img').src !== shot.thumb) $('shot-img').src = shot.thumb;
     if (!shot.thumb) $('shot-img').removeAttribute('src');
     $('shot-time').textContent = shot.deleted ? 'Deleted' : new Date(shot.takenAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-    $('btn-delshot').hidden = shot.deleted;
   }
 }
 const nameOf = (list, id) => list.find(x => x.id === id)?.name || '—';
@@ -79,18 +78,46 @@ const nameOf = (list, id) => list.find(x => x.id === id)?.name || '—';
 // ---- events
 $('cfg-save').onclick = async () => { try { const r = await window.tracker.saveConfig({supabaseUrl: $('cfg-url').value, supabaseAnonKey: $('cfg-key').value}); $('cfg-error').textContent = r.error || ''; } catch { $('cfg-error').textContent = 'Enter a valid HTTPS project URL and public key.'; } };
 
-async function auth(kind) {
-  const email = $('email').value, password = $('password').value;
-  const msg = $('login-msg'); msg.className = 'msg';
-  if (!email || !password) { msg.textContent = 'Enter your email and password.'; return; }
-  if (kind === 'up' && password.length < 8) { msg.textContent = 'Choose a password of at least 8 characters.'; return; }
-  msg.textContent = kind === 'in' ? 'Signing in…' : 'Creating your account…';
-  const res = kind === 'in' ? await window.tracker.signIn(email, password) : await window.tracker.signUp(email, password);
-  msg.textContent = res.error || '';
+let authMode='email',authBusy=false;
+function setAuthMode(mode, message='') {
+  authMode=mode;
+  $('email').readOnly=mode==='code';
+  $('code-label').hidden=mode!=='code';
+  $('password-label').hidden=mode!=='password';
+  $('btn-resend').hidden=mode!=='code';
+  $('btn-signin').textContent=mode==='email'?'Send login code':mode==='code'?'Verify and sign in':'Sign in';
+  $('btn-mode').textContent=mode==='email'?'Sign in with existing password':'Use email login';
+  $('login-msg').textContent=message;
+  $('login-help').textContent=mode==='code'?'Enter the six-digit code from your work email.':mode==='password'?'Use your existing password.':'Your account will be created automatically after your first verified sign-in.';
+  if(mode==='code'){$('code').value='';$('code').focus();}
+  if(mode!=='password')$('password').value='';
 }
-$('btn-signin').onclick = () => auth('in');
-$('btn-signup').onclick = () => auth('up');
-$('password').addEventListener('keydown', e => { if (e.key === 'Enter') auth('in'); });
+async function auth(resend=false) {
+  if(authBusy)return;
+  const email=$('email').value.trim().toLowerCase(),msg=$('login-msg');
+  if(!/^[^@\s]+@gatpsolutions\.com$/.test(email)){msg.textContent='Use your @gatpsolutions.com work email.';return;}
+  if(!resend&&authMode==='code'&&!/^\d{6}$/.test($('code').value.trim())){msg.textContent='Enter the six-digit code.';return;}
+  if(authMode==='password'&&!$('password').value){msg.textContent='Enter your existing password.';return;}
+  authBusy=true; $('btn-signin').disabled=$('btn-mode').disabled=$('btn-resend').disabled=true;
+  try {
+    if(resend||authMode==='email'){
+      msg.textContent='Sending code…';
+      const res=await window.tracker.requestCode(email);
+      if(res.error)msg.textContent=res.error;
+      else setAuthMode('code','Check your inbox for the login code.');
+    } else {
+      msg.textContent='Signing in…';
+      const res=authMode==='code'?await window.tracker.verifyCode(email,$('code').value.trim()):await window.tracker.signIn(email,$('password').value);
+      if(res.error)msg.textContent=res.error;
+      else setAuthMode('email');
+    }
+  } catch {msg.textContent='Unable to connect. Please try again.';}
+  finally{authBusy=false;$('btn-signin').disabled=$('btn-mode').disabled=$('btn-resend').disabled=false;}
+}
+$('btn-signin').onclick=()=>auth();
+$('btn-resend').onclick=()=>auth(true);
+$('btn-mode').onclick=()=>setAuthMode(authMode==='email'?'password':'email');
+for(const id of ['email','code','password']) $(id).onkeydown=e=>{if(e.key==='Enter')auth();};
 
 $('btn-go').onclick = async () => {
   if (S.running) return window.tracker.stop();
@@ -106,7 +133,6 @@ $('client').onchange = () => {
 $('task').onchange = () => window.tracker.select({ clientId: Number($('client').value) || null, taskId: Number($('task').value) || null });
 $('note').onfocus = () => { editingNote = true; };
 $('note').onblur = () => { editingNote = false; window.tracker.select({ note: $('note').value.trim() }); };
-$('btn-delshot').onclick = () => { if (confirm('Delete this screenshot? Your manager will see that a screenshot was deleted.')) window.tracker.deleteScreenshot(); };
 $('btn-dash').onclick = () => window.tracker.openDashboard();
 $('btn-perm').onclick = () => window.tracker.openScreenPermission();
 $('autolaunch').onchange = e => window.tracker.setAutoLaunch(e.target.checked);
