@@ -149,61 +149,65 @@ function setupScreen() {
   };
 }
 
-function loginScreen(msg = '', mode = 'email', initialEmail = '') {
-  me = null; isAdmin = canAdmin = false;
-  const code = mode === 'code', password = mode === 'password';
-  app.innerHTML = `<div class="auth"><h1>GATP Time Tracker</h1>
-    <p class="muted">${code ? 'Enter the one-time code sent to your work email.' : password ? 'Sign in with your existing account password.' : 'Enter your GATP work email. Your account will be created automatically after your first verified sign-in.'}</p>
-    <label for="e">Work email</label><input id="e" type="email" autocomplete="email" required placeholder="name@gatpsolutions.com" value="${esc(initialEmail)}" ${code ? 'readonly' : ''}>
-    ${code ? '<label for="v">Verification code</label><input id="v" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="6-digit code">' : password ? '<label for="v">Password</label><input id="v" type="password" autocomplete="current-password">' : ''}
+function loginScreen(msg = '', mode = 'google', initialEmail = '') {
+  me=null;isAdmin=canAdmin=false;
+  const password=mode==='password';
+  app.innerHTML=`<div class="auth"><h1>GATP Time Tracker</h1>
+    <p class="muted">${password?'Sign in with your existing account password.':'Sign in with your @gatpsolutions.com Google account. Your employee profile is created automatically on first sign-in.'}</p>
+    ${password?`<label for="e">Work email</label><input id="e" type="email" autocomplete="email" required placeholder="name@gatpsolutions.com" value="${esc(initialEmail)}"><label for="v">Password</label><input id="v" type="password" autocomplete="current-password">`:''}
     <div class="msg" id="m" role="status" aria-live="polite">${esc(msg)}</div>
-    <button class="btn primary" id="go">${code ? 'Verify and sign in' : password ? 'Sign in' : 'Send login code'}</button>
-    ${code ? '<button class="link" id="resend">Send another code</button>' : ''}
-    <button class="link" id="toggle">${code || password ? 'Use email login' : 'Sign in with existing password'}</button>
-    ${(bridge || deployConfig) ? '' : '<button class="link" id="reset" style="font-size:12px">Use a different Supabase project</button>'}</div>`;
-  const emailInput = document.getElementById('e'), button = document.getElementById('go'), note = document.getElementById('m'), value = document.getElementById('v');
-  const toggle = document.getElementById('toggle');
-  const resend = document.getElementById('resend');
-  toggle.onclick = () => loginScreen('', mode === 'email' ? 'password' : 'email', emailInput.value.trim());
-  const requestCode = async (email) => {
-    const {error} = await sb.auth.signInWithOtp({email,options:{shouldCreateUser:true}});
-    if (error) {note.textContent = error.message;return;}
-    loginScreen('Check your inbox for the six-digit code.','code',email);
-  };
-  const go = async () => {
-    if (button.disabled) return;
-    const email = emailInput.value.trim().toLowerCase();
-    if (!emailInput.checkValidity() || !/^[^@\s]+@gatpsolutions\.com$/.test(email)) {note.textContent='Use your @gatpsolutions.com work email.';return;}
-    if (code && !/^\d{6}$/.test(value.value.trim())) {note.textContent='Enter the six-digit code.';return;}
-    if (password && !value.value) {note.textContent='Enter your existing password.';return;}
-    button.disabled = toggle.disabled = true; if(resend)resend.disabled=true;
-    note.textContent = code || password ? 'Signing in…' : 'Sending login code…';
-    try {
-      if (!code && !password) return await requestCode(email);
-      const {error} = code ? await sb.auth.verifyOtp({email,token:value.value.trim(),type:'email'}) : await sb.auth.signInWithPassword({email,password:value.value});
-      if (error) {note.textContent=error.message;return;}
+    <button class="btn primary" id="go">${password?'Sign in':'Continue with Google'}</button>
+    <button class="link" id="toggle">${password?'Continue with Google':'Sign in with existing password'}</button>
+    ${(bridge||deployConfig)?'':'<button class="link" id="reset" style="font-size:12px">Use a different Supabase project</button>'}</div>`;
+  const button=document.getElementById('go'),note=document.getElementById('m'),toggle=document.getElementById('toggle');
+  const emailInput=document.getElementById('e'),value=document.getElementById('v');
+  toggle.onclick=()=>loginScreen('',password?'google':'password',emailInput?.value.trim()||'');
+  const go=async()=>{
+    if(button.disabled)return;
+    const email=emailInput?.value.trim().toLowerCase()||'';
+    if(password&&(!emailInput.checkValidity()||!isGatpEmail(email)||!value.value)){note.textContent='Enter your GATP work email and existing password.';return;}
+    button.disabled=toggle.disabled=true;
+    note.textContent=password?'Signing in…':'Redirecting to Google…';
+    try{
+      if(!password){
+        // The native client opens Google in the OS browser rather than a webview.
+        if(bridge||location.protocol==='file:'){location.href='https://gatp-time-tracker.vercel.app/';return;}
+        const {error}=await sb.auth.signInWithOAuth({provider:'google',options:{
+          redirectTo:location.origin+'/',queryParams:{hd:'gatpsolutions.com',prompt:'select_account'}
+        }});
+        if(error)note.textContent=error.message;
+        return;
+      }
+      const {error}=await sb.auth.signInWithPassword({email,password:value.value});
+      if(error){note.textContent=error.message;return;}
       await start();
-    } catch {note.textContent='Unable to connect. Please try again.';}
-    finally {button.disabled=toggle.disabled=false;if(resend)resend.disabled=false;}
+    }catch{note.textContent='Sign-in could not be completed. Please try again.';}
+    finally{button.disabled=toggle.disabled=false;}
   };
   button.onclick=go;
-  (value || emailInput).onkeydown=e=>{if(e.key==='Enter')go();};
-  if(resend)resend.onclick=async()=>{if(button.disabled)return;button.disabled=resend.disabled=toggle.disabled=true;try{await requestCode(emailInput.value.trim().toLowerCase());}catch{note.textContent='Unable to send a new code.';}finally{button.disabled=resend.disabled=toggle.disabled=false;}};
+  if(value)value.onkeydown=e=>{if(e.key==='Enter')go();};
   const r=document.getElementById('reset');if(r)r.onclick=()=>{try{localStorage.removeItem('gatp-config');}catch{}cfg=null;boot();};
 }
+const isGatpEmail = email => typeof email==='string'&&/^[^@\s]+@gatpsolutions\.com$/i.test(email.trim());
 
 async function boot() {
   if (!cfg?.supabaseUrl || !cfg?.supabaseAnonKey) return setupScreen();
-  sb = createClient(cfg.supabaseUrl, cfg.supabaseAnonKey, { auth: { persistSession: !bridge, autoRefreshToken: true } });
-  if (bridge?.session) await sb.auth.setSession({ access_token: bridge.session.access_token, refresh_token: bridge.session.refresh_token });
-  const { data } = await sb.auth.getSession();
-  if (!data.session) return loginScreen();
-  start();
+  const callbackUrl=new URL(location.href);
+  const fragment=new URLSearchParams(callbackUrl.hash.slice(1));
+  const oauthError=callbackUrl.searchParams.has('error')||callbackUrl.searchParams.has('error_code')||fragment.has('error')||fragment.has('error_code');
+  const hadCode=callbackUrl.searchParams.has('code');
+  sb=createClient(cfg.supabaseUrl,cfg.supabaseAnonKey,{auth:{persistSession:!bridge,autoRefreshToken:true,flowType:'pkce',detectSessionInUrl:true}});
+  const {data,error}=await sb.auth.getSession();
+  if(oauthError||hadCode)history.replaceState(null,'',location.pathname);
+  if(oauthError)return loginScreen('Google sign-in was not completed. Choose your GATP work account or contact your administrator.');
+  if(!data?.session)return loginScreen(hadCode||error?'Google sign-in could not be verified. Please try again.':'');
+  await start();
 }
 
 async function start() {
   const { data: { user } } = await sb.auth.getUser();
   if (!user) return loginScreen();
+  if (!isGatpEmail(user.email)) { await sb.auth.signOut({scope:'local'}); return loginScreen('Only @gatpsolutions.com Google accounts are permitted.'); }
   const { data: prof } = await sb.from('profiles').select('*').eq('id', user.id).maybeSingle();
   if (!prof || !prof.active) { await sb.auth.signOut({scope:'local'}); return loginScreen('Account unavailable or deactivated. Contact your administrator.'); }
   me = prof;
@@ -645,7 +649,7 @@ async function team(main) {
   await loadRefs();
   const rows = [...people].sort((a,b)=>(a.full_name||a.email).localeCompare(b.full_name||b.email));
   main.innerHTML = `<div class="card"><h2>Team <span class="muted" style="font-weight:400">${rows.filter(p=>p.active).length} active · ${rows.filter(p=>!p.active).length} deactivated</span></h2>
-    <p class="muted">Employees appear here automatically after their first verified GATP email sign-in. Deactivation blocks access and stops server-side tracking without deleting history.</p>
+    <p class="muted">Employees appear here automatically after their first verified GATP Google sign-in. Deactivation blocks access and stops server-side tracking without deleting history.</p>
     <div class="form-row"><input id="people-search" type="search" placeholder="Search name or email"><button class="btn small" id="people-refresh">Refresh</button></div>
     <table><thead><tr><th>Name</th><th>Email</th><th>Role</th><th>Status</th><th>Actions</th></tr></thead><tbody>
       ${rows.map(r=>`<tr data-search="${esc((r.full_name+' '+r.email).toLowerCase())}"><td>${esc(r.full_name||'')}</td><td>${esc(r.email)}</td>

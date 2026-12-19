@@ -1,4 +1,4 @@
-# GATP Time Tracker 1.2 — deployment and pilot guide
+# GATP Time Tracker 1.3 — deployment and pilot guide
 
 This package contains the original GATP Electron desktop tracker and its admin dashboard, updated for a shared Supabase project, randomized screenshots and GitHub Actions installer builds. It is an independent GATP design. There is no Hubstaff integration and the installer does not contain any Hubstaff code.
 
@@ -16,23 +16,20 @@ Use a new dedicated Supabase project for the first pilot. Choose the region and 
 1. Open Supabase → SQL Editor → New query.
 2. Copy all of `supabase/schema.sql` into the editor and run it. This is a transactional schema for a new project and includes additive fields/targeted policy replacements for earlier GATP tracker installs. It does not delete historic time records. Existing custom policies, if any, must be audited separately before production.
 3. Check the tables, the `v_time_entries` view and the private `screenshots` Storage bucket. RLS is enabled on GATP tables.
-4. In Authentication enable the Email provider and keep email confirmation enabled. To support the one-time login code, open Authentication → Email Templates and set both **Confirm signup** and **Magic Link** to the following content:
-
-```html
-<h2>GATP Time Tracker sign-in</h2>
-<p>Your one-time login code is:</p>
-<p><strong>{{ .Token }}</strong></p>
-<p>If you did not request this code, ignore this email.</p>
-```
-
-Use the subject “GATP Time Tracker login code”. Set up custom SMTP in Authentication → SMTP Settings; the Supabase default mail service restricts recipients to project-team members and is not suitable for company-wide onboarding. Use the company's approved SMTP provider and enter its credentials directly in Supabase, never in the repository. Set the Auth Site URL to the Vercel production origin. No login link or localhost redirect is needed for the code flow.
-5. Sign in once with the company's initial administrator email. For a new install only, after confirming its identity, promote its verified profile from SQL Editor (replace this example with the approved administrator email):
+4. Configure Google sign-in once in Google Auth Platform and Supabase:
+   - Use a Google Cloud project owned by GATP's Google Workspace organization. Set the OAuth audience to **Internal** where supported. Request only standard sign-in scopes: openid, email, profile.
+   - Create a **Web application** OAuth client named GATP Time Tracker. Add authorized JavaScript origins `https://gatp-time-tracker.vercel.app` and `https://tracker.gatpsolutions.com` (if using the custom domain).
+   - Add the Supabase callback URL to Google **Authorized redirect URIs**: `https://iwpcdnpbaakpqhectvkl.supabase.co/auth/v1/callback` (replace with the correct project for another install).
+   - In Supabase Authentication → Providers → Google, enable Google and enter the generated Client ID and Client Secret. Keep the secret in Supabase; do not put it in GitHub, Vercel frontend variables or the desktop app. No SMTP or email OTP templates are needed.
+   - In Supabase Authentication → URL Configuration set the Site URL to the deployed dashboard origin, and explicitly allow `https://gatp-time-tracker.vercel.app/`, `https://tracker.gatpsolutions.com/` (if using the custom domain), and `gatptime://auth/callback` for Windows/macOS. Do not allow arbitrary wildcard or localhost redirect URLs for production.
+   - The desktop app uses the OS's default browser, a registered `gatptime://` app link, and PKCE code exchange; it never asks the user to enter their Google credentials in an embedded window.
+5. Sign in once with the company's initial administrator's Google account. For a new install only, after confirming its identity, promote its verified profile from SQL Editor (replace this example with the approved administrator email):
 
 ```sql
 update public.profiles set role='admin' where email='accounting@gatpsolutions.com';
 ```
 
-Existing installations retain their admin roles and deactivated accounts. New users always start with the employee role, based on a verified GATP company email. Never disable email confirmation.
+Existing installations retain their admin roles and deactivated accounts. New profiles require a verified company email and the trusted Google provider metadata. Existing verified password accounts retain password fallback. Do not disable email confirmations or authorize new users by user-editable metadata.
 
 6. Open Supabase **Settings → API Keys** and copy the project URL and public publishable key. A legacy anon key is also supported by this package. Never paste the service-role or secret key into a frontend, installer, GitHub repository or screenshot.
 
@@ -77,15 +74,15 @@ There are three separate jobs:
 - `tracker-macOS-arm64`: Apple Silicon Mac .dmg.
 - `tracker-macOS-x64`: Intel Mac .dmg.
 
-After a green successful run, open the run summary, scroll to **Artifacts**, download the appropriate artifact ZIP and extract the installer. Do not attempt to install the source ZIP. A version tag such as `v1.2.0` also triggers the workflow. Private repository runner minutes may be billable depending on your GitHub plan.
+After a green successful run, open the run summary, scroll to **Artifacts**, download the appropriate artifact ZIP and extract the installer. Do not attempt to install the source ZIP. A version tag such as `v1.3.0` also triggers the workflow. Private repository runner minutes may be billable depending on your GitHub plan.
 
 This package is source, not signed installers. The actual native builds must complete on GitHub's Windows/macOS runners. For a reliable organization-wide rollout, arrange Windows code signing and macOS signing/notarization through IT. Review any unsigned-build warning rather than bypassing security controls. macOS also requires the employee to grant Screen Recording in System Settings for screenshot functionality.
 
 ## 5. Sign in and manage people
 
-1. Install and open the tracker on the test admin computer. Enter your GATP work email and verify the emailed code. Existing users may choose password sign-in instead.
+1. Install and open the tracker on the test admin computer. Choose Continue with Google and select your GATP Google work account in the system browser. Existing users may choose password sign-in instead.
 2. Sign in at the Vercel admin URL. Create clients and tasks under **Clients & tasks**.
-3. Employees use their GATP work email and one-time code; they automatically appear in **Team** after verified sign-in. Admins can deactivate/reactivate accounts and correct time (Timesheets → person → Edit/History). Assign manager only when all-team report access is intended.
+3. Employees use Continue with Google and choose their GATP work account; they automatically appear in **Team** after verified sign-in. Admins can deactivate/reactivate accounts and correct time (Timesheets → person → Edit/History). Assign manager only when all-team report access is intended.
 4. In **Settings**, set screenshot frequency, blur, notifications, multi-monitor capture, idle threshold and app usage. In **Team → Tracking** you can override settings for an individual employee. The company-wide master screenshot switch overrides all employee settings.
 5. Before testing or rollout, inform each employee clearly in writing about what information is collected, what the settings are, who can view it and how long it is retained. Confirm authorization for the company devices and obtain any required acknowledgment. Avoid using this tracker on personal devices or sensitive screens. The app shows a tracking notice, visible timer and configured screenshot frequency, and provides a Stop button. Employees cannot remove recorded screenshots or edit historical activity. Provide an administrator contact for correction and privacy requests.
 6. Employees select a client and task and press Start. They do not manually upload or capture screenshots. Close/Minimize retains the visible tray tracking indicator while tracking. Locking, sleep, idle timeout and system shutdown stop the timer; restart explicitly after returning. Deactivation blocks server access immediately; an online desktop client stops when refreshed (about 15 seconds). An offline device can only learn about deactivation when it reconnects.
@@ -104,7 +101,7 @@ This package is source, not signed installers. The actual native builds must com
 Use a dedicated test project, two test employees, one test manager and one test admin, and nonsensitive desktop content.
 
 - [ ] Run SQL and verify all schema objects in Supabase; confirm RLS and the storage bucket are private.
-- [ ] Verify that a GATP address appears as an employee only after code verification, that an external email cannot sign up, and that a disabled profile cannot reactivate itself.
+- [ ] Verify that a GATP account appears as an employee only after verified Google sign-in, that Google accounts outside the domain cannot register, that the desktop callback opens the installed tracker (including cancellation and retry), and that a disabled profile cannot reactivate itself.
 - [ ] Build each required GitHub runner installer, then install on real Windows and macOS devices. Grant OS permissions normally.
 - [ ] Start a timer and observe two full non-idle 10-minute blocks with 1x, 2x and 3x settings; verify no manual screenshot steps, correct frequencies, multiple monitors, blur and notification.
 - [ ] Stop or lock during capture; verify no image is stored after stop/lock. Test automatic idle stop (including a 10-minute boundary), task switch, sleep and restart.
@@ -130,4 +127,4 @@ Useful references:
 - Supabase public keys: https://supabase.com/docs/guides/getting-started/api-keys
 - GitHub hosted runners: https://docs.github.com/en/actions/reference/runners/github-hosted-runners
 
-For upgraded live projects use the migration in `supabase/migrations/202612190001_auto_onboarding_and_admin_time.sql` rather than re-running the entire baseline. `supabase/test-onboarding.sql` is a rollback-only authorization regression test (requires an existing active administrator). Employee records are protected from normal UI editing and database updates after completion; a modified desktop client or compromised workstation is not a tamper-proof source of tracking events.
+For upgraded live projects apply any missing migrations in `supabase/migrations/` in order rather than re-running the entire baseline. `supabase/test-onboarding.sql` is a rollback-only authorization regression test (requires an existing active administrator). Employee records are protected from normal UI editing and database updates after completion; a modified desktop client or compromised workstation is not a tamper-proof source of tracking events.

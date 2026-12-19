@@ -1,1 +1,1 @@
-{"name":"gatp-time-dashboard","version":"1.2.0","private":true,"type":"module","scripts":{"build":"node build.mjs"}}
+{"name":"gatp-time-dashboard","version":"1.3.0","private":true,"type":"module","scripts":{"build":"node build.mjs"}}

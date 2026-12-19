@@ -13,6 +13,7 @@ import path from 'node:path';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { Outbox } from './outbox.js';
+import {AUTH_PROTOCOL, AUTH_CALLBACK, GOOGLE_QUERY, isWorkEmail, parseGoogleCallback, isSupabaseAuthorizeUrl} from './google-auth.js';
 import { blockStart, planScreenshots, effectiveSettings } from './screenshot-schedule.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
@@ -55,6 +56,10 @@ let config = loadConfig();
 
 // ---------------------------------------------------------------- supabase
 let supabase = null;
+let pendingGoogle = null;
+let authMessage = '';
+let authExchange = false;
+let authStarting = false;
 function makeClient() {
   if (!config.supabaseUrl || !config.supabaseAnonKey) return null;
   const storage = {
@@ -63,7 +68,7 @@ function makeClient() {
     removeItem: k => { const s = readJson(sessionFile, {}); delete s[k]; writeJson(sessionFile, s); },
   };
   return createClient(config.supabaseUrl, config.supabaseAnonKey, {
-    auth: { storage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false },
+    auth: { storage, persistSession: true, autoRefreshToken: true, detectSessionInUrl: false, flowType: 'pkce' },
   });
 }
 supabase = makeClient();
@@ -175,6 +180,7 @@ function sendState() {
   const localSec = Object.entries(state.todayLocal).reduce((a, [id, s]) => a + (r && id === r.id ? 0 : s), 0);
   win.webContents.send('state', {
     configured: !!supabase,
+    authPending: !!pendingGoogle || authExchange || authStarting, authMessage,
     user: state.user, profile: state.profile,
     clients: state.clients.filter(c => c.active),
     tasks: state.tasks.filter(t => t.active),
@@ -262,13 +268,58 @@ async function refreshToday() {
   state.todayServerSeconds = data.filter(e => !(e.id in state.todayLocal)).reduce((a, e) => a + (e.seconds || 0), 0);
 }
 
-const workEmail = value => typeof value === 'string' && /^[^@\s]+@gatpsolutions\.com$/.test(value.trim().toLowerCase());
-ipcMain.handle('request-code', async (_e, {email}) => {
+const setAuthMessage = message => {authMessage=message;sendState();};
+function clearGooglePending() {
+  if(pendingGoogle?.timer) clearTimeout(pendingGoogle.timer);
+  pendingGoogle=null;
+}
+
+ipcMain.handle('google-sign-in', async () => {
   if (!supabase) return {error:'Tracker is not configured.'};
-  if (!workEmail(email)) return {error:'Use your @gatpsolutions.com work email.'};
-  const {error} = await supabase.auth.signInWithOtp({email:email.trim().toLowerCase(),options:{shouldCreateUser:true}});
-  return error ? {error:error.message} : {ok:true};
+  if (state.user || pendingGoogle || authStarting || authExchange) return {error:'Sign-in is already in progress.'};
+  authStarting=true;
+  setAuthMessage('Opening Google in your browser…');
+  try {
+    const attempt={expires:Date.now()+5*60_000,timer:null};
+    const {data,error}=await supabase.auth.signInWithOAuth({
+      provider:'google',options:{redirectTo:AUTH_CALLBACK,skipBrowserRedirect:true,queryParams:GOOGLE_QUERY}
+    });
+    if(error || !data?.url || !isSupabaseAuthorizeUrl(data.url, config.supabaseUrl)) throw new Error(error?.message||'Google sign-in could not be started.');
+    pendingGoogle=attempt;
+    attempt.timer=setTimeout(()=>{
+      if(pendingGoogle===attempt){clearGooglePending();setAuthMessage('Google sign-in timed out. Please try again.');}
+    },5*60_000);
+    await shell.openExternal(data.url);
+    if(pendingGoogle===attempt)setAuthMessage('Complete Google sign-in in your browser, then return to GATP Time Tracker.');
+    return {ok:true};
+  } catch(e) {
+    clearGooglePending();
+    setAuthMessage('Could not open Google sign-in. Please try again or contact your administrator.');
+    return {error:authMessage};
+  } finally {authStarting=false;sendState();}
 });
+
+ipcMain.handle('cancel-google-sign-in', ()=>{
+  if(authExchange||authStarting)return {error:'Please wait for the sign-in request to finish.'};
+  clearGooglePending();setAuthMessage('Google sign-in cancelled.');return {ok:true};
+});
+
+async function handleGoogleCallback(raw) {
+  const parsed=parseGoogleCallback(raw);
+  if(!parsed || !pendingGoogle || pendingGoogle.expires<Date.now() || authExchange || state.user)return;
+  clearGooglePending();
+  if(parsed.error){setAuthMessage(parsed.error);return;}
+  authExchange=true;setAuthMessage('Finishing Google sign-in…');
+  try {
+    const {data,error}=await supabase.auth.exchangeCodeForSession(parsed.code);
+    if(error || !data?.user)throw new Error('Unable to verify the Google sign-in.');
+    if(!isWorkEmail(data.user.email)) {await supabase.auth.signOut({scope:'local'});throw new Error('Only @gatpsolutions.com Google accounts are permitted.');}
+    const result=await finishLogin(data.user);
+    setAuthMessage(result.error||'');
+  } catch(e) {setAuthMessage(e.message||'Google sign-in could not be completed.');}
+  finally {authExchange=false;sendState();showWindow();}
+}
+
 async function finishLogin(user) {
   await afterSignIn(user);
   if (state.profile?.active !== true) {
@@ -278,18 +329,18 @@ async function finishLogin(user) {
   }
   return {ok:true};
 }
-ipcMain.handle('verify-code', async (_e,{email,token})=>{
-  if (!supabase || !workEmail(email) || typeof token !== 'string' || !/^\d{6}$/.test(token.trim())) return {error:'Enter a valid GATP work email and six-digit code.'};
-  const {data,error}=await supabase.auth.verifyOtp({email:email.trim().toLowerCase(),token:token.trim(),type:'email'});
-  return error ? {error:error.message} : await finishLogin(data.user);
-});
 ipcMain.handle('sign-in', async (_e, { email, password }) => {
-  if (!supabase || !workEmail(email)) return {error:'Use your @gatpsolutions.com work email.'};
+  if (pendingGoogle || authExchange || authStarting) return {error:'Cancel the pending Google sign-in first.'};
+  if (!supabase || !isWorkEmail(email)) return {error:'Use your @gatpsolutions.com work email.'};
   const {data,error}=await supabase.auth.signInWithPassword({email:email.trim().toLowerCase(),password});
-  return error ? {error:error.message} : await finishLogin(data.user);
+  if(error)return {error:error.message};
+  const result=await finishLogin(data.user);
+  if(!result.error)setAuthMessage('');
+  return result;
 });
 
 ipcMain.handle('sign-out', async () => {
+  clearGooglePending();authMessage='';
   if (state.running) await stopTimer();
   await Promise.race([outbox.flush(), new Promise(r => setTimeout(r, 4000))]);
   if (dashWin && !dashWin.isDestroyed()) dashWin.destroy();
@@ -547,22 +598,8 @@ ipcMain.on('dashboard-bridge', e => {
   e.returnValue = { supabaseUrl: config.supabaseUrl, supabaseAnonKey: config.supabaseAnonKey };
 });
 
-function dashboardPath() {
-  return app.isPackaged
-    ? path.join(process.resourcesPath, 'dashboard', 'index.html')
-    : path.join(__dirname, '..', '..', 'dashboard', 'index.html');
-}
-
 function openDashboard() {
-  if (dashWin && !dashWin.isDestroyed()) { dashWin.show(); dashWin.focus(); return; }
-  if (isMac) app.dock?.show();
-  dashWin = new BrowserWindow({
-    width: 1360, height: 860, title: 'GATP Time Tracker — Dashboard', backgroundColor: '#f6f7f9',
-    webPreferences: { preload: path.join(__dirname, 'dash-preload.cjs'), contextIsolation: true, nodeIntegration: false },
-  });
-  dashWin.setMenuBarVisibility(false);
-  dashWin.loadFile(dashboardPath());
-  dashWin.webContents.setWindowOpenHandler(({ url }) => { shell.openExternal(url); return { action: 'deny' }; });
+  shell.openExternal('https://gatp-time-tracker.vercel.app/').catch(()=>{state.error='Could not open the dashboard.';sendState();});
 }
 
 function applyAutoLaunch() {
@@ -585,12 +622,21 @@ async function quitApp() {
 }
 
 // ---------------------------------------------------------------- start up
-app.on('second-instance', showWindow);
+// macOS delivers registered URLs via open-url; Windows uses a second instance
+// and command-line arguments. Do not exchange any code unless this instance
+// started a matching PKCE sign-in.
+app.on('open-url',(event,url)=>{event.preventDefault();handleGoogleCallback(url).catch(()=>{});});
+app.on('second-instance',(_event,argv)=>{
+  showWindow();
+  for(const arg of argv)if(parseGoogleCallback(arg))handleGoogleCallback(arg).catch(()=>{});
+});
 app.on('activate', showWindow);
-app.on('before-quit', () => { quitting = true; if (state.running) stopTimer(); });
+app.on('before-quit', () => { clearGooglePending(); quitting = true; if (state.running) stopTimer(); });
 app.on('window-all-closed', e => e.preventDefault());
 
 app.whenReady().then(async () => {
+  if (process.defaultApp) app.setAsDefaultProtocolClient(AUTH_PROTOCOL,process.execPath,[path.resolve(process.argv[1])]);
+  else app.setAsDefaultProtocolClient(AUTH_PROTOCOL);
   createWindow();
   createTray();
   applyAutoLaunch();

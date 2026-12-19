@@ -21,13 +21,12 @@
 <!-- Sign in -->
 <section id="v-login" class="view" hidden>
   <div class="brand"><div class="logo"></div><div><b>GATP Time Tracker</b><small id="login-company"></small></div></div>
-  <label>Work email<input id="email" type="email" autocomplete="username"></label>
-  <p class="muted" id="login-help">Enter your GATP work email. Your account is created automatically on your first verified sign-in.</p>
-  <label id="code-label" hidden>Verification code<input id="code" inputmode="numeric" maxlength="6" autocomplete="one-time-code"></label>
+  <p class="muted" id="login-help">Continue with your GATP Google work account. Your employee account is created automatically the first time you sign in.</p>
+  <label id="email-label" hidden>Work email<input id="email" type="email" autocomplete="username"></label>
   <label id="password-label" hidden>Password<input id="password" type="password" autocomplete="current-password"></label>
-  <p id="login-msg" class="msg"></p>
-  <button class="primary" id="btn-signin">Send login code</button>
-  <button class="link" id="btn-resend" hidden>Send another code</button>
+  <p id="login-msg" class="msg" role="status" aria-live="polite"></p>
+  <button class="primary" id="btn-signin">Continue with Google</button>
+  <button class="link" id="btn-cancel-google" hidden>Cancel Google sign-in</button>
   <button class="link" id="btn-mode">Sign in with existing password</button>
   <p class="fineprint">While your timer runs, this app records your working time, keyboard/mouse activity level (never what you type), the active application and, if enabled and supported, website domain, and automatic screenshots at your configured frequency (up to three random capture times per 10 minutes). Screenshot capture is skipped when idle or locked. Nothing is recorded when the timer is stopped.</p>
 </section>

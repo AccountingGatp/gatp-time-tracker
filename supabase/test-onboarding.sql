@@ -4,6 +4,7 @@ do $$
 declare
   employee uuid := gen_random_uuid();
   other_employee uuid := gen_random_uuid();
+  email_only uuid := gen_random_uuid();
   administrator uuid;
   entry uuid := gen_random_uuid();
   manual uuid := gen_random_uuid();
@@ -15,7 +16,7 @@ declare
 begin
   select id into administrator from public.profiles where role='admin' and active limit 1;
   if administrator is null then raise exception 'An existing verified admin is required for test.'; end if;
-  insert into auth.users(id,email) values(employee,'test.'||employee||'@gatpsolutions.com');
+  insert into auth.users(id,email,raw_app_meta_data) values(employee,'test.'||employee||'@gatpsolutions.com','{"provider":"google","providers":["google"]}');
   if exists(select 1 from public.profiles where id=employee) then raise exception 'Unverified profile created'; end if;
   update auth.users set email_confirmed_at=now() where id=employee;
   if not exists(select 1 from public.profiles where id=employee and role='member' and active) then raise exception 'Verified member missing'; end if;
@@ -23,7 +24,11 @@ begin
   begin insert into auth.users(id,email,email_confirmed_at) values(gen_random_uuid(),'test@example.invalid',now());
   exception when others then denied:=true; end;
   if not denied then raise exception 'External email accepted'; end if;
-  insert into auth.users(id,email,email_confirmed_at) values(other_employee,'test.'||other_employee||'@gatpsolutions.com',now());
+  insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data) values(other_employee,'test.'||other_employee||'@gatpsolutions.com',now(),'{"provider":"google","providers":["google"]}');
+  insert into auth.users(id,email,email_confirmed_at,raw_app_meta_data,raw_user_meta_data) values(email_only,'test.'||email_only||'@gatpsolutions.com',now(),'{"provider":"email"}','{"provider":"google","role":"admin"}');
+  if exists(select 1 from public.profiles where id=email_only) then raise exception 'Non-Google metadata created profile';end if;
+  update auth.users set raw_app_meta_data='{"provider":"email","providers":["email","google"]}' where id=email_only;
+  if not exists(select 1 from public.profiles where id=email_only and role='member') then raise exception 'Google-linked account not provisioned as employee';end if;
   perform set_config('request.jwt.claim.sub',employee::text,true);
   execute 'set local role authenticated';
   if (select count(*) from public.profiles where id=other_employee) <> 0 then raise exception 'Cross-account profile visible'; end if;
@@ -85,4 +90,4 @@ begin
   execute 'reset role';
 end $$;
 rollback;
-select 'PASS: verified domain signup, employee isolation, immutable activity and screenshots, admin time corrections and audit, deactivation' as result;
+select 'PASS: verified Google company signup, employee isolation, immutable activity and screenshots, admin time corrections and audit, deactivation' as result;

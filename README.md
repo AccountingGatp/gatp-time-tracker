@@ -1,4 +1,4 @@
-# GATP Time Tracker v1.2.0
+# GATP Time Tracker v1.3.0
 
 An Electron time tracker (Windows/macOS) and web dashboard for the GATP team.
 
@@ -6,6 +6,8 @@ Start with **[SETUP-GUIDE.md](SETUP-GUIDE.md)**. The repository is intentionally
 
 The ZIP contains source only. Build installers from GitHub Actions → **Build Desktop Tracker**. See the guide for the deployment and pilot checklist, test limits and tracking/privacy behavior.
 
-## Sign-in and employee management
+## Google Workspace sign-in and employee management
 
-Employees enter their `@gatpsolutions.com` address and a six-digit email login code. The first verified sign-in creates a member profile automatically; administrators see it in Team. Existing password accounts can still sign in. The hosted dashboard supports read-only employee reporting. Admins can deactivate accounts and add/correct time, with an audit history. Configure the one-time Supabase email templates and production SMTP as described in the setup guide before rollout.
+Employees select **Continue with Google**, choose their `@gatpsolutions.com` Google work account, and are created as employees on the first verified Google sign-in. No separate registration or email OTP is needed. Existing accounts can use password sign-in as a fallback. Your verified existing administrator stays an administrator when Google links to the matching account. The hosted dashboard supports read-only employee reporting. Admins can deactivate accounts and add/correct time, with an audit history.
+
+Configure the dedicated Google OAuth client and Supabase Google provider and redirect allowlist once, as described in the setup guide. Only public Supabase client settings are shipped. Keep the Google client secret in Supabase.

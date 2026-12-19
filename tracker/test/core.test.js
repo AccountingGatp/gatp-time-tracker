@@ -102,3 +102,15 @@ test('screenshot retry uses create-only storage; an existing object is not overw
   q.add({type:'screenshot',bucket:'screenshots',path:'one/test.jpg',file,row:{id:'s',user_id:'one',storage_path:'one/test.jpg'}});
   await idle(q);assert.equal(options.upsert,false);assert.equal(metadata,1);assert.equal(q.pending,0);assert.equal(existsSync(file),false);
 });
+
+test('Google callback only accepts the registered PKCE route, a single code and no tokens',async()=>{
+  const {AUTH_CALLBACK,parseGoogleCallback,isWorkEmail,isSupabaseAuthorizeUrl}=await import('../src/google-auth.js');
+  assert.deepEqual(parseGoogleCallback(AUTH_CALLBACK+'?code=12345678-abcd-efab'),{code:'12345678-abcd-efab'});
+  for(const bad of ['https://auth/callback?code=12345678','gatptime://evil/callback?code=12345678','gatptime://auth/wrong?code=12345678',AUTH_CALLBACK+'?code=12345678&code=87654321',AUTH_CALLBACK+'?code=12345678#access_token=foobar',AUTH_CALLBACK+'?access_token=x',AUTH_CALLBACK+'?code=1',AUTH_CALLBACK+'?code=12345678&refresh_token=foo'])assert.equal(parseGoogleCallback(bad),null);
+  assert.ok(parseGoogleCallback(AUTH_CALLBACK+'#error=access_denied').error);
+  assert.ok(isWorkEmail('Person@GATPSOLUTIONS.COM'));
+  assert.equal(isWorkEmail('person@gatpsolutions.com.example.org'),false);
+  assert.equal(isWorkEmail('person@gmail.com'),false);
+  assert.ok(isSupabaseAuthorizeUrl('https://example.supabase.co/auth/v1/authorize?provider=google','https://example.supabase.co'));
+  assert.equal(isSupabaseAuthorizeUrl('https://evil.example/auth/v1/authorize?provider=google','https://example.supabase.co'),false);
+});
