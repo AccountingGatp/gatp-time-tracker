@@ -233,6 +233,13 @@ async function loadReferenceData() {
     supabase.from('tasks').select('id, client_id, name, active').order('name'),
   ]);
   if (state.user?.id !== owner) return;
+  if (!p.error && !p.data) {
+    state.running=null;state.slot=null;state.idle={since:null,prompting:false};persist();updateTray();
+    if (dashWin && !dashWin.isDestroyed()) dashWin.destroy();
+    await supabase.auth.signOut({scope:'local'}).catch(()=>{});
+    state.user=null;state.profile=null;state.settingsLoaded=false;state.settings.screenshots_enabled=false;
+    setAuthMessage('Please sign in with your GATP Google account.');return;
+  }
   if (p.data) state.profile = p.data;
   if (s.data && p.data && typeof s.data.screenshot_frequency === 'number') {
     const prior = state.settings.screenshot_frequency;
@@ -325,20 +332,10 @@ async function finishLogin(user) {
   if (state.profile?.active !== true) {
     await supabase.auth.signOut({scope:'local'});
     state.user=null;state.profile=null;state.settingsLoaded=false;sendState();
-    return {error:'Account unavailable or deactivated. Contact your administrator.'};
+    return {error:'Sign in with your GATP Google account, or contact your administrator if your account is deactivated.'};
   }
   return {ok:true};
 }
-ipcMain.handle('sign-in', async (_e, { email, password }) => {
-  if (pendingGoogle || authExchange || authStarting) return {error:'Cancel the pending Google sign-in first.'};
-  if (!supabase || !isWorkEmail(email)) return {error:'Use your @gatpsolutions.com work email.'};
-  const {data,error}=await supabase.auth.signInWithPassword({email:email.trim().toLowerCase(),password});
-  if(error)return {error:error.message};
-  const result=await finishLogin(data.user);
-  if(!result.error)setAuthMessage('');
-  return result;
-});
-
 ipcMain.handle('sign-out', async () => {
   clearGooglePending();authMessage='';
   if (state.running) await stopTimer();
@@ -648,7 +645,7 @@ app.whenReady().then(async () => {
   if (supabase) {
     try {
       const { data } = await supabase.auth.getSession();
-      if (data?.session?.user) await finishLogin(data.session.user);
+      if (data?.session?.user) {const result=await finishLogin(data.session.user);if(result.error)setAuthMessage(result.error);}
     } catch (e) { log.error('Session restore failed', e); }
     supabase.auth.onAuthStateChange((event, session) => {
       if (event === 'SIGNED_OUT') { if (state.running) stopTimer(); state.user = null; state.profile = null; state.settingsLoaded = false; state.lastShot = null; updateTray(); sendState(); }

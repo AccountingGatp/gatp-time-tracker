@@ -6,6 +6,11 @@ declare
   other_employee uuid := gen_random_uuid();
   email_only uuid := gen_random_uuid();
   administrator uuid;
+  admin_session uuid;
+  employee_session uuid := gen_random_uuid();
+  password_session uuid := gen_random_uuid();
+  otp_session uuid;
+  tab text;
   entry uuid := gen_random_uuid();
   manual uuid := gen_random_uuid();
   running uuid := gen_random_uuid();
@@ -16,6 +21,40 @@ declare
 begin
   select id into administrator from public.profiles where role='admin' and active limit 1;
   if administrator is null then raise exception 'An existing verified admin is required for test.'; end if;
+  select s.id into admin_session from auth.sessions s join auth.mfa_amr_claims a on a.session_id=s.id
+  where s.user_id=administrator and a.authentication_method='oauth' order by s.created_at desc limit 1;
+  if admin_session is null then raise exception 'Administrator needs a real Google session first';end if;
+  select s.id into otp_session from auth.sessions s join auth.mfa_amr_claims a on a.session_id=s.id
+  where s.user_id=administrator and a.authentication_method='otp' order by s.created_at desc limit 1;
+  insert into auth.sessions(id,user_id,created_at,updated_at) values(password_session,administrator,now(),now());
+  insert into auth.mfa_amr_claims(id,session_id,created_at,updated_at,authentication_method)
+    values(gen_random_uuid(),password_session,now(),now(),'password');
+  perform set_config('request.jwt.claim.sub',administrator::text,true);
+  perform set_config('request.jwt.claims',jsonb_build_object('sub',administrator,'session_id',password_session,'amr',jsonb_build_array(jsonb_build_object('method','password')))::text,true);
+  execute 'set local role authenticated';
+  if private.is_google_session() or private.is_admin() then raise exception 'Password session accepted';end if;
+  foreach tab in array array['profiles','allowed_emails','settings','clients','tasks','time_entries','activity_slots','app_usage','screenshots','time_entry_audit','v_time_entries'] loop
+    execute format('select count(*) from public.%I',tab) into n;
+    if n<>0 then raise exception 'Password session can read %',tab;end if;
+  end loop;
+  select count(*) into n from storage.objects where bucket_id='screenshots';
+  if n<>0 then raise exception 'Password session can read screenshot storage';end if;
+  update public.profiles set role='member' where id=administrator;
+  get diagnostics n=row_count;
+  if n<>0 then raise exception 'Password session can modify admin profile';end if;
+  execute 'reset role';
+  if otp_session is not null then
+    perform set_config('request.jwt.claims',jsonb_build_object('sub',administrator,'session_id',otp_session,'amr',jsonb_build_array(jsonb_build_object('method','otp')))::text,true);
+    execute 'set local role authenticated';
+    if private.is_google_session() or private.is_admin() or exists(select 1 from public.profiles) then raise exception 'OTP session accepted';end if;
+    execute 'reset role';
+  end if;
+  -- Even a fictitious OAuth AMR cannot convert a password session.
+  perform set_config('request.jwt.claims',jsonb_build_object('sub',administrator,'session_id',password_session,'amr',jsonb_build_array(jsonb_build_object('method','oauth')))::text,true);
+  execute 'set local role authenticated';
+  if private.is_google_session() then raise exception 'Non-OAuth server session accepted';end if;
+  execute 'reset role';
+
   insert into auth.users(id,email,raw_app_meta_data) values(employee,'test.'||employee||'@gatpsolutions.com','{"provider":"google","providers":["google"]}');
   if exists(select 1 from public.profiles where id=employee) then raise exception 'Unverified profile created'; end if;
   update auth.users set email_confirmed_at=now() where id=employee;
@@ -29,7 +68,13 @@ begin
   if exists(select 1 from public.profiles where id=email_only) then raise exception 'Non-Google metadata created profile';end if;
   update auth.users set raw_app_meta_data='{"provider":"email","providers":["email","google"]}' where id=email_only;
   if not exists(select 1 from public.profiles where id=email_only and role='member') then raise exception 'Google-linked account not provisioned as employee';end if;
+  insert into auth.identities(provider_id,user_id,identity_data,provider,created_at,updated_at)
+    values(employee::text,employee,jsonb_build_object('sub',employee,'email','test.'||employee||'@gatpsolutions.com','email_verified',true),'google',now(),now());
+  insert into auth.sessions(id,user_id,created_at,updated_at) values(employee_session,employee,now(),now());
+  insert into auth.mfa_amr_claims(id,session_id,created_at,updated_at,authentication_method)
+    values(gen_random_uuid(),employee_session,now(),now(),'oauth');
   perform set_config('request.jwt.claim.sub',employee::text,true);
+  perform set_config('request.jwt.claims',jsonb_build_object('sub',employee,'session_id',employee_session,'amr',jsonb_build_array(jsonb_build_object('method','oauth')))::text,true);
   execute 'set local role authenticated';
   if (select count(*) from public.profiles where id=other_employee) <> 0 then raise exception 'Cross-account profile visible'; end if;
   insert into public.time_entries(id,user_id,started_at,last_seen_at,source)
@@ -67,7 +112,9 @@ begin
     values(running,employee,now()-interval '15 minutes',now(),'tracker');
   execute 'reset role';
   perform set_config('request.jwt.claim.sub',administrator::text,true);
+  perform set_config('request.jwt.claims',jsonb_build_object('sub',administrator,'session_id',admin_session,'amr',jsonb_build_array(jsonb_build_object('method','oauth')))::text,true);
   execute 'set local role authenticated';
+  if not private.is_google_session() or not private.is_admin() then raise exception 'Real Google administrator session denied';end if;
   update public.time_entries set started_at=now()-interval '2 hours 15 minutes',correction_reason='Test correction' where id=entry;
   if not exists(select 1 from public.time_entry_audit where entry_id=entry and action='correction' and reason='Test correction') then raise exception 'Correction audit missing';end if;
   insert into public.time_entries(id,user_id,started_at,ended_at,source,correction_reason)
@@ -80,6 +127,7 @@ begin
   update auth.users set email_confirmed_at=now() where id=employee;
   if exists(select 1 from public.profiles where id=employee and active) then raise exception 'Disabled profile reactivated';end if;
   perform set_config('request.jwt.claim.sub',employee::text,true);
+  perform set_config('request.jwt.claims',jsonb_build_object('sub',employee,'session_id',employee_session,'amr',jsonb_build_array(jsonb_build_object('method','oauth')))::text,true);
   execute 'set local role authenticated';
   if exists(select 1 from public.time_entries where user_id=employee) then raise exception 'Disabled employee can read time';end if;
   denied:=false;
@@ -90,4 +138,4 @@ begin
   execute 'reset role';
 end $$;
 rollback;
-select 'PASS: verified Google company signup, employee isolation, immutable activity and screenshots, admin time corrections and audit, deactivation' as result;
+select 'PASS: Google-only access (password and OTP denied), verified Google company signup, employee isolation, immutable activity and screenshots, admin time corrections and audit, deactivation' as result;

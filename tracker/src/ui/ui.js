@@ -28,12 +28,9 @@ function render(s) {
   if (!s.configured) return show('setup');
   if (!s.user) {
     $('login-company').textContent = s.company || '';
-    if(authMode==='google'){
-      $('btn-signin').disabled=authBusy||!!s.authPending;
-      $('btn-cancel-google').hidden=!s.authPending;
-      $('btn-mode').disabled=authBusy||!!s.authPending;
-      if(s.authMessage)$('login-msg').textContent=s.authMessage;
-    }
+    $('btn-signin').disabled=authBusy||!!s.authPending;
+    $('btn-cancel-google').hidden=!s.authPending;
+    if(s.authMessage)$('login-msg').textContent=s.authMessage;
     return show('login');
   }
   show('main');
@@ -87,36 +84,20 @@ const nameOf = (list, id) => list.find(x => x.id === id)?.name || '—';
 // ---- events
 $('cfg-save').onclick = async () => { try { const r = await window.tracker.saveConfig({supabaseUrl: $('cfg-url').value, supabaseAnonKey: $('cfg-key').value}); $('cfg-error').textContent = r.error || ''; } catch { $('cfg-error').textContent = 'Enter a valid HTTPS project URL and public key.'; } };
 
-let authMode='google',authBusy=false;
-function setAuthMode(mode,message='') {
-  authMode=mode;
-  $('email-label').hidden=mode!=='password';
-  $('password-label').hidden=mode!=='password';
-  $('btn-cancel-google').hidden=true;
-  $('btn-signin').textContent=mode==='google'?'Continue with Google':'Sign in';
-  $('btn-mode').textContent=mode==='google'?'Sign in with existing password':'Continue with Google';
-  $('login-msg').textContent=message;
-  $('login-help').textContent=mode==='google'?'Continue with your GATP Google work account. Your employee account is created automatically the first time you sign in.':'Sign in with your existing account password.';
-  if(mode!=='password')$('password').value='';
-}
+let authBusy=false;
 async function auth() {
   if(authBusy||S?.authPending)return;
-  const msg=$('login-msg'),email=$('email').value.trim().toLowerCase();
-  if(authMode==='password'&&!/^[^@\s]+@gatpsolutions\.com$/.test(email)){msg.textContent='Use your @gatpsolutions.com work email.';return;}
-  if(authMode==='password'&&!$('password').value){msg.textContent='Enter your existing password.';return;}
-  authBusy=true;$('btn-signin').disabled=$('btn-mode').disabled=true;
+  const msg=$('login-msg');
+  authBusy=true;$('btn-signin').disabled=true;
   try {
-    msg.textContent=authMode==='google'?'Opening Google…':'Signing in…';
-    const res=authMode==='google'?await window.tracker.signInWithGoogle():await window.tracker.signIn(email,$('password').value);
+    msg.textContent='Opening Google…';
+    const res=await window.tracker.signInWithGoogle();
     if(res.error) msg.textContent=res.error;
-    else if(authMode==='password')setAuthMode('google');
   }catch{msg.textContent='Unable to connect. Please try again.';}
-  finally{authBusy=false;$('btn-signin').disabled=$('btn-mode').disabled=!!S?.authPending;}
+  finally{authBusy=false;$('btn-signin').disabled=!!S?.authPending;}
 }
 $('btn-signin').onclick=auth;
 $('btn-cancel-google').onclick=async()=>{const res=await window.tracker.cancelGoogleSignIn();if(res.error)$('login-msg').textContent=res.error;};
-$('btn-mode').onclick=()=>setAuthMode(authMode==='google'?'password':'google');
-for(const id of ['email','password'])$(id).onkeydown=e=>{if(e.key==='Enter')auth();};
 
 $('btn-go').onclick = async () => {
   if (S.running) return window.tracker.stop();

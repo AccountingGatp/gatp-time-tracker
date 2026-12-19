@@ -1,7 +1,7 @@
 {
   "name": "gatp-time-tracker",
   "productName": "GATP Time Tracker",
-  "version": "1.3.0",
+  "version": "1.4.0",
   "description": "Time tracking with activity and screenshots for the GATP team",
   "author": "GATP Solutions",
   "type": "module",

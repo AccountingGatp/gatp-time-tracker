@@ -1,4 +1,4 @@
-# GATP Time Tracker 1.3 — deployment and pilot guide
+# GATP Time Tracker 1.4 — deployment and pilot guide
 
 This package contains the original GATP Electron desktop tracker and its admin dashboard, updated for a shared Supabase project, randomized screenshots and GitHub Actions installer builds. It is an independent GATP design. There is no Hubstaff integration and the installer does not contain any Hubstaff code.
 
@@ -29,7 +29,7 @@ Use a new dedicated Supabase project for the first pilot. Choose the region and 
 update public.profiles set role='admin' where email='accounting@gatpsolutions.com';
 ```
 
-Existing installations retain their admin roles and deactivated accounts. New profiles require a verified company email and the trusted Google provider metadata. Existing verified password accounts retain password fallback. Do not disable email confirmations or authorize new users by user-editable metadata.
+Existing installations retain their admin roles and deactivated accounts. New profiles require a verified company email and the trusted Google provider metadata. Only verified Google OAuth sessions can access tracker data, including existing accounts. After the administrator has successfully logged in with Google, turn off the Email provider in Supabase Authentication → Providers to stop issuance of email/password and email-code sessions. Do not disable email confirmations or authorize new users by user-editable metadata.
 
 6. Open Supabase **Settings → API Keys** and copy the project URL and public publishable key. A legacy anon key is also supported by this package. Never paste the service-role or secret key into a frontend, installer, GitHub repository or screenshot.
 
@@ -74,13 +74,13 @@ There are three separate jobs:
 - `tracker-macOS-arm64`: Apple Silicon Mac .dmg.
 - `tracker-macOS-x64`: Intel Mac .dmg.
 
-After a green successful run, open the run summary, scroll to **Artifacts**, download the appropriate artifact ZIP and extract the installer. Do not attempt to install the source ZIP. A version tag such as `v1.3.0` also triggers the workflow. Private repository runner minutes may be billable depending on your GitHub plan.
+After a green successful run, open the run summary, scroll to **Artifacts**, download the appropriate artifact ZIP and extract the installer. Do not attempt to install the source ZIP. A version tag such as `v1.4.0` also triggers the workflow. Private repository runner minutes may be billable depending on your GitHub plan.
 
 This package is source, not signed installers. The actual native builds must complete on GitHub's Windows/macOS runners. For a reliable organization-wide rollout, arrange Windows code signing and macOS signing/notarization through IT. Review any unsigned-build warning rather than bypassing security controls. macOS also requires the employee to grant Screen Recording in System Settings for screenshot functionality.
 
 ## 5. Sign in and manage people
 
-1. Install and open the tracker on the test admin computer. Choose Continue with Google and select your GATP Google work account in the system browser. Existing users may choose password sign-in instead.
+1. Install and open the tracker on the test admin computer. Choose Continue with Google and select your GATP Google work account in the system browser.
 2. Sign in at the Vercel admin URL. Create clients and tasks under **Clients & tasks**.
 3. Employees use Continue with Google and choose their GATP work account; they automatically appear in **Team** after verified sign-in. Admins can deactivate/reactivate accounts and correct time (Timesheets → person → Edit/History). Assign manager only when all-team report access is intended.
 4. In **Settings**, set screenshot frequency, blur, notifications, multi-monitor capture, idle threshold and app usage. In **Team → Tracking** you can override settings for an individual employee. The company-wide master screenshot switch overrides all employee settings.

@@ -149,43 +149,28 @@ function setupScreen() {
   };
 }
 
-function loginScreen(msg = '', mode = 'google', initialEmail = '') {
+function loginScreen(msg = '') {
   me=null;isAdmin=canAdmin=false;
-  const password=mode==='password';
   app.innerHTML=`<div class="auth"><h1>GATP Time Tracker</h1>
-    <p class="muted">${password?'Sign in with your existing account password.':'Sign in with your @gatpsolutions.com Google account. Your employee profile is created automatically on first sign-in.'}</p>
-    ${password?`<label for="e">Work email</label><input id="e" type="email" autocomplete="email" required placeholder="name@gatpsolutions.com" value="${esc(initialEmail)}"><label for="v">Password</label><input id="v" type="password" autocomplete="current-password">`:''}
+    <p class="muted">Sign in with your @gatpsolutions.com Google account. Your employee profile is created automatically on first sign-in.</p>
     <div class="msg" id="m" role="status" aria-live="polite">${esc(msg)}</div>
-    <button class="btn primary" id="go">${password?'Sign in':'Continue with Google'}</button>
-    <button class="link" id="toggle">${password?'Continue with Google':'Sign in with existing password'}</button>
+    <button class="btn primary" id="go">Continue with Google</button>
     ${(bridge||deployConfig)?'':'<button class="link" id="reset" style="font-size:12px">Use a different Supabase project</button>'}</div>`;
-  const button=document.getElementById('go'),note=document.getElementById('m'),toggle=document.getElementById('toggle');
-  const emailInput=document.getElementById('e'),value=document.getElementById('v');
-  toggle.onclick=()=>loginScreen('',password?'google':'password',emailInput?.value.trim()||'');
-  const go=async()=>{
+  const button=document.getElementById('go'),note=document.getElementById('m');
+  button.onclick=async()=>{
     if(button.disabled)return;
-    const email=emailInput?.value.trim().toLowerCase()||'';
-    if(password&&(!emailInput.checkValidity()||!isGatpEmail(email)||!value.value)){note.textContent='Enter your GATP work email and existing password.';return;}
-    button.disabled=toggle.disabled=true;
-    note.textContent=password?'Signing in…':'Redirecting to Google…';
+    button.disabled=true;
+    note.textContent='Redirecting to Google…';
     try{
-      if(!password){
-        // The native client opens Google in the OS browser rather than a webview.
-        if(bridge||location.protocol==='file:'){location.href='https://gatp-time-tracker.vercel.app/';return;}
-        const {error}=await sb.auth.signInWithOAuth({provider:'google',options:{
-          redirectTo:location.origin+'/',queryParams:{hd:'gatpsolutions.com',prompt:'select_account'}
-        }});
-        if(error)note.textContent=error.message;
-        return;
-      }
-      const {error}=await sb.auth.signInWithPassword({email,password:value.value});
-      if(error){note.textContent=error.message;return;}
-      await start();
+      // The native client opens Google in the OS browser rather than a webview.
+      if(bridge||location.protocol==='file:'){location.href='https://tracker.gatpsolutions.com/';return;}
+      const {error}=await sb.auth.signInWithOAuth({provider:'google',options:{
+        redirectTo:location.origin+'/',queryParams:{hd:'gatpsolutions.com',prompt:'select_account'}
+      }});
+      if(error)note.textContent=error.message;
     }catch{note.textContent='Sign-in could not be completed. Please try again.';}
-    finally{button.disabled=toggle.disabled=false;}
+    finally{button.disabled=false;}
   };
-  button.onclick=go;
-  if(value)value.onkeydown=e=>{if(e.key==='Enter')go();};
   const r=document.getElementById('reset');if(r)r.onclick=()=>{try{localStorage.removeItem('gatp-config');}catch{}cfg=null;boot();};
 }
 const isGatpEmail = email => typeof email==='string'&&/^[^@\s]+@gatpsolutions\.com$/i.test(email.trim());
@@ -209,7 +194,8 @@ async function start() {
   if (!user) return loginScreen();
   if (!isGatpEmail(user.email)) { await sb.auth.signOut({scope:'local'}); return loginScreen('Only @gatpsolutions.com Google accounts are permitted.'); }
   const { data: prof } = await sb.from('profiles').select('*').eq('id', user.id).maybeSingle();
-  if (!prof || !prof.active) { await sb.auth.signOut({scope:'local'}); return loginScreen('Account unavailable or deactivated. Contact your administrator.'); }
+  if (!prof) { await sb.auth.signOut({scope:'local'}); return loginScreen('Please sign in with your GATP Google account. If the problem continues, contact your administrator.'); }
+  if (!prof.active) { await sb.auth.signOut({scope:'local'}); return loginScreen('Account deactivated. Contact your administrator.'); }
   me = prof;
   isAdmin = ['admin', 'manager'].includes(me.role);
   canAdmin = me.role === 'admin';
