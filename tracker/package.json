@@ -1,7 +1,7 @@
 {
   "name": "gatp-time-tracker",
   "productName": "GATP Time Tracker",
-  "version": "1.5.0",
+  "version": "1.6.0",
   "description": "Time tracking with activity and screenshots for the GATP team",
   "author": "GATP Solutions",
   "type": "module",
@@ -10,7 +10,7 @@
     "start": "electron .",
     "dist:win": "electron-builder --win --x64",
     "dist:mac": "electron-builder --mac",
-    "check": "node --check src/main.js && node --check src/outbox.js && node --check src/screenshot-schedule.js && node --check src/ui/ui.js && node --check src/google-auth.js && node --check src/tracking-selection.js",
+    "check": "node --check src/main.js && node --check src/outbox.js && node --check src/screenshot-schedule.js && node --check src/ui/ui.js && node --check src/google-auth.js && node --check src/tracking-selection.js && node --check src/window-layout.js && node --check src/preload.cjs",
     "test": "node --test test/*.test.js"
   },
   "dependencies": {

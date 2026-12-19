@@ -16,6 +16,7 @@ import { Outbox } from './outbox.js';
 import {AUTH_PROTOCOL, AUTH_CALLBACK, googleQuery, isWorkEmail, parseGoogleCallback, parseLaunchLink, isSupabaseAuthorizeUrl} from './google-auth.js';
 import { blockStart, planScreenshots, effectiveSettings } from './screenshot-schedule.js';
 import { normalizeSelection, validSelection } from './tracking-selection.js';
+import { trackerWindowLayout } from './window-layout.js';
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const isMac = process.platform === 'darwin';
@@ -117,10 +118,46 @@ let win = null;
 let dashWin = null;
 let tray = null;
 let quitting = false;
+let compactMode = false;
+let appliedLayout = '';
+let lastSignedIn = false;
+let settingLayout = false;
+
+function syncWindowLayout() {
+  if (!win || win.isDestroyed()) return;
+  const signedIn = !!state.user;
+  if (signedIn !== lastSignedIn) {
+    compactMode = false;
+    lastSignedIn = signedIn;
+    appliedLayout = '';
+  }
+  const layout = trackerWindowLayout({
+    signedIn, compact:compactMode,
+    taskSelection:state.settings.task_selection_enabled === true,
+    workNotes:state.settings.work_notes_enabled === true,
+  });
+  const signature = `${signedIn}:${layout.compact}:${layout.width}:${layout.height}`;
+  if (signature === appliedLayout || settingLayout || win.isMaximized() || win.isMinimized()) return;
+  appliedLayout = signature;
+  win.setContentSize(layout.width,layout.height);
+}
+
+function setCompactMode(value) {
+  if (!win || win.isDestroyed() || !state.user) return;
+  settingLayout = true;
+  compactMode = value === true;
+  if (win.isMaximized() && compactMode) win.unmaximize();
+  settingLayout = false;
+  appliedLayout = '';
+  syncWindowLayout();
+  sendState();
+}
+
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 380, height: 700, resizable: false, maximizable: false, fullscreenable: false,
+    width: 400, height: 450, useContentSize: true, minWidth: 340, minHeight: 250,
+    resizable: true, maximizable: true, fullscreenable: false,
     title: 'GATP Time Tracker', show: false, backgroundColor: '#f6f7f9',
     icon: path.join(__dirname, 'assets', 'icon.png'),
     webPreferences: { preload: path.join(__dirname, 'preload.cjs'), contextIsolation: true, nodeIntegration: false },
@@ -128,6 +165,16 @@ function createWindow() {
   win.setMenuBarVisibility(false);
   win.loadFile(path.join(__dirname, 'ui', 'index.html'));
   win.once('ready-to-show', () => { if (!process.argv.includes('--hidden')) win.show(); });
+  win.on('maximize', () => { compactMode=false; appliedLayout=''; sendState(); });
+  win.on('unmaximize', () => {
+    if (!settingLayout && state.user) { compactMode=true; appliedLayout=''; sendState(); }
+  });
+  // Normal OS minimize still sends the app to the taskbar/dock. Restoring it
+  // returns to the compact timer. The in-app minus button keeps it visible.
+  win.on('restore', () => {
+    if (state.user && !win.isMaximized()) setCompactMode(true);
+    else sendState();
+  });
   win.on('close', e => {
     if (!quitting) { e.preventDefault(); win.hide(); if (isMac) app.dock?.hide(); }
   });
@@ -136,6 +183,7 @@ function createWindow() {
 function showWindow() {
   if (!win) return;
   if (isMac) app.dock?.show();
+  if (win.isMinimized()) win.restore();
   win.show(); win.focus();
 }
 
@@ -163,9 +211,10 @@ function updateTray() {
     r ? { label: 'Stop timer', click: () => stopTimer() }
       : { label: 'Start timer', enabled: !!(state.user && state.settingsLoaded && validSelection(state.selection,state.settings,state.clients,state.tasks)), click: () => startTimer(state.selection) },
     { label: 'Open tracker', click: showWindow },
-    { label: 'My timesheet / dashboard', enabled: !!state.user, click: openDashboard },
+    { label: 'Compact timer', enabled: !!state.user, click: () => {showWindow();setCompactMode(true);} },
+    { label: 'Expand tracker', enabled: !!state.user, click: () => {showWindow();setCompactMode(false);} },
     { type: 'separator' },
-    { label: 'Quit', click: () => quitApp() },
+    ...trackerMenuItems(),
   ]));
 }
 
@@ -178,11 +227,13 @@ const dayKey = ms => { const d = new Date(ms); return `${d.getFullYear()}-${Stri
 
 function sendState() {
   if (!win || win.isDestroyed()) return;
+  syncWindowLayout();
   const r = state.running;
   const now = Date.now();
   const runningSec = r ? Math.max(0, Math.round((now - r.startedAt) / 1000)) : 0;
   const localSec = Object.entries(state.todayLocal).reduce((a, [id, s]) => a + (r && id === r.id ? 0 : s), 0);
   win.webContents.send('state', {
+    compact: compactMode && !!state.user,
     configured: !!supabase,
     authPending: !!pendingGoogle || authExchange || authStarting, authMessage,
     user: state.user, profile: state.profile,
@@ -195,7 +246,6 @@ function sendState() {
     todaySeconds: state.todayServerSeconds + localSec + runningSec,
     slotActivity: state.slot && state.slot.tracked > 0 ? Math.round(100 * state.slot.active / state.slot.tracked) : null,
     idle: state.idle.since ? Math.round((now - state.idle.since) / 60000) : null,
-    lastShot: state.lastShot,
     screenshotsEnabled: state.settings.screenshots_enabled,
     screenshotFrequency: state.settings.screenshot_frequency,
     canTrack: state.profile?.active === true && state.settingsLoaded,
@@ -347,15 +397,20 @@ async function finishLogin(user) {
   }
   return {ok:true};
 }
-ipcMain.handle('sign-out', async () => {
+async function signOutDesktop() {
+  if (state.running) {
+    const answer = await dialog.showMessageBox(win,{type:'question',buttons:['Stop timer and sign out','Cancel'],defaultId:1,cancelId:1,message:'Your timer is running.',detail:'Signing out will stop this timer.'});
+    if (answer.response !== 0) return;
+  }
   clearGooglePending();authMessage='';
   if (state.running) await stopTimer();
   await Promise.race([outbox.flush(), new Promise(r => setTimeout(r, 4000))]);
   if (dashWin && !dashWin.isDestroyed()) dashWin.destroy();
-  await supabase.auth.signOut().catch(() => {});
+  await supabase.auth.signOut({scope:'local'}).catch(() => {});
   state.user = null; state.profile = null; state.settingsLoaded = false; state.lastShot = null; state.todayLocal = {}; state.todayServerSeconds = 0;
   updateTray(); sendState();
-});
+}
+ipcMain.handle('sign-out', () => signOutDesktop());
 
 ipcMain.handle('save-config', async (_e, { supabaseUrl, supabaseAnonKey }) => {
   const url = new URL(supabaseUrl.trim());
@@ -598,6 +653,12 @@ async function takeScreenshot() {
 
 // ---------------------------------------------------------------- misc IPC
 ipcMain.handle('get-state', () => { sendState(); });
+ipcMain.handle('set-compact', (event, value) => {
+  if (event.sender === win?.webContents && typeof value === 'boolean') setCompactMode(value);
+});
+ipcMain.handle('show-tracker-menu', event => {
+  if (event.sender === win?.webContents) Menu.buildFromTemplate(trackerMenuItems()).popup({window:win});
+});
 ipcMain.handle('refresh', async () => { await loadReferenceData(); await refreshToday(); sendState(); });
 ipcMain.handle('open-dashboard', () => openDashboard());
 ipcMain.handle('open-screen-permission', () => {
@@ -610,7 +671,30 @@ ipcMain.on('dashboard-bridge', e => {
 });
 
 function openDashboard() {
-  shell.openExternal('https://gatp-time-tracker.vercel.app/').catch(()=>{state.error='Could not open the dashboard.';sendState();});
+  shell.openExternal('https://tracker.gatpsolutions.com/').catch(()=>{state.error='Could not open the dashboard.';sendState();});
+}
+
+function trackerMenuItems() {
+  return [
+    { label: 'My timesheet / dashboard', enabled: !!state.user, click: openDashboard },
+    { label: 'Open at login', type:'checkbox', checked:state.autoLaunch, click:item=>{state.autoLaunch=item.checked;applyAutoLaunch();persist();updateTray();sendState();} },
+    { label: 'Tracking information', click: showTrackingInformation },
+    { type:'separator' },
+    { label: 'Sign out', enabled: !!state.user, click: () => signOutDesktop().catch(e=>log.error('Sign out failed',e)) },
+    { label: 'Quit', click: () => quitApp() },
+  ];
+}
+
+function showTrackingInformation() {
+  const s=state.settings;
+  const screenshotText=s.screenshots_enabled ? `Screenshots: up to ${s.screenshot_frequency} random capture times every 10 minutes, never while idle or locked.` : 'Automatic screenshots are disabled by your administrator.';
+  dialog.showMessageBox(win,{
+    type:'info',message:'How GATP Time Tracker records activity',
+    detail:`Records only while your timer is running. Keyboard/mouse activity is measured without recording typed content. ${screenshotText}
+Application usage: ${s.app_usage_enabled?'enabled':'disabled'}. Supported website domains: ${s.website_usage_enabled&&s.app_usage_enabled?'enabled':'disabled'}.
+Version ${app.getVersion()}`,
+    buttons:['OK'],
+  }).catch(()=>{});
 }
 
 function applyAutoLaunch() {

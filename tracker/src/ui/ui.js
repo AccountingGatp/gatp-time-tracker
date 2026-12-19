@@ -15,11 +15,17 @@ function show(view) {
 
 function fillSelect(sel, items, value, placeholder) {
   const sig = JSON.stringify([items.map(i => [i.id, i.name]), placeholder]);
-  if (sel.dataset.sig !== sig) {
+  const changed = sel.dataset.sig !== sig;
+  if (changed) {
     sel.innerHTML = `<option value="">${placeholder}</option>` + items.map(i => `<option value="${i.id}">${escapeHtml(i.name)}</option>`).join('');
     sel.dataset.sig = sig;
   }
-  sel.value = value ?? '';
+  // Avoid re-selecting the value every second while a native dropdown is open.
+  const selected = value == null ? '' : String(value);
+  if (changed || sel.dataset.selected !== selected) {
+    sel.value = selected;
+    sel.dataset.selected = selected;
+  }
 }
 const escapeHtml = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
 
@@ -30,28 +36,27 @@ function render(s) {
     $('login-company').textContent = s.company || '';
     $('btn-signin').disabled=authBusy||!!s.authPending;
     $('btn-cancel-google').hidden=!s.authPending;
-    if(s.authMessage)$('login-msg').textContent=s.authMessage;
+    if(s.authMessage || !authBusy)$('login-msg').textContent=s.authMessage || '';
     return show('login');
   }
   show('main');
 
   $('who').textContent = s.profile?.full_name || s.user.email;
   $('today').textContent = `Today ${fmtHM(s.todaySeconds)}`;
-  $('sync').textContent = !s.online ? `Offline · ${s.pending} waiting` : s.pending > 0 ? `Syncing ${s.pending}` : 'Synced';
-  $('sync').className = 'pill' + (s.online ? '' : ' off');
+  const compact = !!s.compact;
+  $('v-main').classList.toggle('compact', compact);
+  $('entry-fields').hidden = compact;
+  $('btn-menu').hidden = compact;
+  $('btn-layout').textContent = compact ? '□' : '−';
+  $('btn-layout').title = compact ? 'Expand to select project' : 'Compact timer view';
+  $('btn-layout').setAttribute('aria-label', $('btn-layout').title);
   $('perm').hidden = !(s.needsScreenPermission && s.screenshotsEnabled);
   const err = s.error || (s.failedCount ? 'Some records need IT review (see tracker log).' : '');
   $('err').hidden = !err; $('err').textContent = err;
-  $('tracking-status').textContent = s.screenshotsEnabled ? `Automatic screenshots: ${s.screenshotFrequency}× / 10 min · only while tracking` : 'Automatic screenshots disabled';
-  $('btn-dash').textContent = ['admin', 'manager'].includes(s.profile?.role) ? 'Team dashboard' : 'My timesheet';
-  $('autolaunch').checked = s.autoLaunch;
-  $('version').textContent = `v${s.version}`;
 
   const clientId = s.selection.clientId;
   const taskId = s.selection.taskId;
-  const query=$('project-search').value.trim().toLowerCase();
-  const projects=s.clients.filter(p=>p.id===clientId||!query||p.name.toLowerCase().includes(query));
-  fillSelect($('client'),projects,clientId,'Choose a project…');
+  fillSelect($('client'),s.clients,clientId,'Choose a project…');
   $('task-field').hidden=!s.taskSelectionEnabled;
   $('note-field').hidden=!s.workNotesEnabled;
   const tasks = s.tasks.filter(t => t.client_id == null || t.client_id === Number($('client').value));
@@ -64,7 +69,7 @@ function render(s) {
   $('now-label').textContent = r
     ? (s.idle != null ? `Idle for ${s.idle} min…`
        : `${nameOf(s.clients,r.clientId)}${r.taskId&&s.taskSelectionEnabled?' · '+nameOf(s.tasks,r.taskId):''}`)
-    : 'Timer stopped';
+    : (clientId ? nameOf(s.clients,clientId) : 'Select a project in expanded view');
   const go = $('btn-go');
   go.textContent = r ? 'Stop' : 'Start';
   go.classList.toggle('stop', !!r);
@@ -74,14 +79,6 @@ function render(s) {
   $('activity-pct').textContent = s.slotActivity == null ? '–' : `${pct}%`;
   $('activity-bar').style.width = `${pct}%`;
   $('activity-bar').style.background = pct >= 50 ? 'var(--go)' : pct >= 20 ? '#e0a100' : 'var(--stop)';
-
-  const shot = s.lastShot;
-  $('shot').hidden = !shot;
-  if (shot) {
-    if (shot.thumb && $('shot-img').src !== shot.thumb) $('shot-img').src = shot.thumb;
-    if (!shot.thumb) $('shot-img').removeAttribute('src');
-    $('shot-time').textContent = shot.deleted ? 'Deleted' : new Date(shot.takenAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
-  }
 }
 const nameOf = (list, id) => list.find(x => x.id === id)?.name || '—';
 
@@ -108,7 +105,6 @@ $('btn-go').onclick = async () => {
   const res = await window.tracker.start({ clientId: Number($('client').value), taskId: S.taskSelectionEnabled?Number($('task').value):null, note: S.workNotesEnabled?$('note').value.trim():'' });
   if (res?.error) alert(res.error);
 };
-$('project-search').oninput=()=>{if(S)render(S);};
 $('client').onchange = () => {
   $('task').dataset.sig = '';
   const clientId = Number($('client').value) || null;
@@ -118,10 +114,9 @@ $('client').onchange = () => {
 $('task').onchange = () => window.tracker.select({ clientId: Number($('client').value) || null, taskId: S.taskSelectionEnabled?Number($('task').value)||null:null });
 $('note').onfocus = () => { editingNote = true; };
 $('note').onblur = () => { editingNote = false; window.tracker.select({ note: $('note').value.trim() }); };
-$('btn-dash').onclick = () => window.tracker.openDashboard();
 $('btn-perm').onclick = () => window.tracker.openScreenPermission();
-$('autolaunch').onchange = e => window.tracker.setAutoLaunch(e.target.checked);
-$('btn-signout').onclick = () => { if (!S.running || confirm('Your timer is running. Stop it and sign out?')) window.tracker.signOut(); };
+$('btn-layout').onclick = () => window.tracker.setCompact(!S?.compact);
+$('btn-menu').onclick = () => window.tracker.showTrackerMenu();
 
 window.tracker.onState(render);
 window.tracker.getState();

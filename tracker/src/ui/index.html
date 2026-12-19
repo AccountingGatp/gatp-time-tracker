@@ -35,7 +35,10 @@
       <b id="who"></b>
       <small id="today">Today 0:00</small>
     </div>
-    <span id="sync" class="pill"></span>
+    <div class="window-controls">
+      <button type="button" class="window-action" id="btn-menu" aria-label="Tracker menu" title="Tracker menu">⋯</button>
+      <button type="button" class="window-action" id="btn-layout" aria-label="Compact view" title="Compact view">−</button>
+    </div>
   </header>
 
   <div id="perm" class="banner" hidden>
@@ -55,33 +58,17 @@
     </div>
   </div>
 
-  <label>Project
-    <input id="project-search" type="search" placeholder="Search projects…" autocomplete="off">
-    <select id="client" aria-label="Project"></select>
-  </label>
-  <label id="task-field" hidden>Task
-    <select id="task"></select>
-  </label>
-  <label id="note-field" hidden><span>Work note <span class="muted">(optional)</span></span>
-    <input id="note" maxlength="200" placeholder="What are you working on?">
-  </label>
-
-  <p id="tracking-status" class="fineprint"></p>
-  <div class="shot" id="shot" hidden>
-    <img id="shot-img" alt="">
-    <div>
-      <small>Last screenshot</small>
-      <b id="shot-time"></b>
-    </div>
+  <div id="entry-fields" class="entry-fields">
+    <label>Project
+      <select id="client" aria-label="Project"></select>
+    </label>
+    <label id="task-field" hidden>Task
+      <select id="task"></select>
+    </label>
+    <label id="note-field" hidden><span>Work note <span class="muted">(optional)</span></span>
+      <input id="note" maxlength="200" placeholder="What are you working on?">
+    </label>
   </div>
-
-  <footer>
-    <button class="link" id="btn-dash">My timesheet</button>
-    <label class="check"><input type="checkbox" id="autolaunch"> Open at login</label>
-    <span class="spacer"></span>
-    <button class="link" id="btn-signout">Sign out</button>
-  </footer>
-  <small class="version" id="version"></small>
 </section>
 
 <script src="ui.js"></script>

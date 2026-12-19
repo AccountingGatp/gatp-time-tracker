@@ -1,4 +1,4 @@
-# GATP Time Tracker v1.5.0
+# GATP Time Tracker v1.6.0
 
 An Electron time tracker (Windows/macOS) and web dashboard for the GATP team.
 
@@ -17,3 +17,7 @@ Configure the dedicated Google OAuth client and Supabase Google provider and red
 Visit https://tracker.gatpsolutions.com/?download=1, sign in using Google Workspace, then choose the Windows or macOS installer. The website offers public release binaries to verified GATP users without a GitHub login. The app authenticates separately using Google PKCE in the system browser; Open desktop tracker on the download page supplies only the work-email hint, not a session token. Google may still require consent or MFA.
 
 Project selection is required. Task selection and work notes default to off and can be enabled independently by an administrator under Settings → Timer entry fields. Historical data is retained. Installers are pilot builds and require OS-level testing and signing before broad deployment.
+
+## Compact desktop tracker
+
+Use the minus button inside the tracker header to keep the compact timer visible. Expand with the square button or maximize the window to change projects or use enabled task/work-note fields. Normal OS minimize hides the window without stopping the timer. Restore to the compact view. Dashboard access, launch preferences, tracking disclosure and sign-out are available from the expanded tracker menu and system tray. Routine sync badges and screenshot previews are no longer shown; permission or actual tracking errors remain visible.
