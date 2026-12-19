@@ -79,3 +79,40 @@ header small { color: var(--muted); }
 .idle-actions { display:grid; grid-template-columns:1fr 1fr; gap:9px; }
 .secondary { background:#fff; color:var(--ink); border:1px solid #cbd1dc; border-radius:8px; padding:10px; font-weight:600; }
 .idle-actions button:disabled { opacity:.55; cursor:wait; }
+
+/* Compact app: native dropdown, no extra dashboard chrome or blank space. */
+#v-main { max-width: 416px; padding: 9px 10px; gap: 8px; }
+#v-main.compact { max-width: 360px; padding: 9px 10px; gap: 8px; }
+header { gap: 6px; min-height: 29px; }
+header b { font-size:13px; line-height:17px; }
+header small { font-size:11px; }
+.window-controls { gap:2px; }
+.window-action { min-width:25px; height:25px; font-size:18px; }
+.entry-fields { gap:6px; }
+.entry-fields label { gap:3px; font-size:11px; color:#535c6b; }
+.entry-fields select,.entry-fields input {
+  height:34px; padding:6px 9px; font-size:13px; font-weight:500; border-color:#d5dbe4; border-radius:7px;
+}
+.entry-fields select { appearance:none; cursor:pointer; padding-right:29px; background-image:url("data:image/svg+xml,%3Csvg%20xmlns='http://www.w3.org/2000/svg'%20width='16'%20height='16'%20viewBox='0%200%2016%2016'%3E%3Cpath%20d='M4%206l4%204%204-4'%20fill='none'%20stroke='%23616c7c'%20stroke-width='1.6'%20stroke-linecap='round'%20stroke-linejoin='round'/%3E%3C/svg%3E"); background-repeat:no-repeat; background-position:right 8px center; text-overflow:ellipsis; }
+.entry-fields select:disabled { cursor:default; }
+.timer-card,.compact .timer-card { padding:9px 11px; border-radius:10px; }
+.timer-card.running { box-shadow:none; }
+.clock,.compact .clock { font-size:34px; line-height:1.18; letter-spacing:.35px; }
+.now { margin:3px 0 8px; font-size:12px; min-height:16px; }
+.go { padding:8px; margin-top:4px; font-size:14px; border-radius:7px; }
+.activity { gap:6px; margin-top:8px; font-size:10px; }
+.activity b { min-width:29px; text-align:right; }
+.go.paused:not(:disabled) { cursor:pointer; }
+.idle-overlay { padding:9px; }
+.idle-dialog { padding:12px; border-radius:11px; box-shadow:none; }
+.idle-heading h2 { font-size:16px; }
+.idle-heading p { font-size:11px; }
+.idle-icon { width:30px; height:30px; font-size:16px; border-radius:8px; }
+.idle-summary { margin:9px 0; padding:7px; }
+.idle-summary b { font-size:27px; }
+.idle-choices { gap:5px; }
+.idle-choices legend { font-size:12px; padding-bottom:5px; }
+.idle-option { padding:7px; gap:7px; }
+.idle-note { margin:8px 0; }
+.idle-actions { gap:7px; }
+.idle-actions button { padding:8px; }

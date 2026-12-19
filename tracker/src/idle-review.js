@@ -25,3 +25,19 @@ export function localDayBounds(now=Date.now()) {
   const to=new Date(from);to.setDate(to.getDate()+1);
   return [from.getTime(),to.getTime()];
 }
+
+// Electron polls whole seconds. Detect a new input even if the poll is
+// delayed and the input was more than two seconds ago. A one-second rounding
+// change is not real input. A recent event is always sufficient on return.
+export function inputReturned(review,now,idleSeconds) {
+  const inputAt=now-Math.max(0,idleSeconds)*1000;
+  const prior=review.lastInputAt??review.since;
+  return inputAt>prior+1500 || (idleSeconds<=2 && now>=review.since+2000);
+}
+// Detect the boundary even when a keystroke lands between two ticks, after
+// the configured idle interval but just before the poll.
+export function missedIdleThreshold(previousInputAt,now,idleSeconds,limit) {
+  if(!Number.isFinite(previousInputAt))return false;
+  const inputAt=now-Math.max(0,idleSeconds)*1000;
+  return inputAt-previousInputAt>=limit*1000 && inputAt>previousInputAt+1500;
+}

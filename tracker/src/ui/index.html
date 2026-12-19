@@ -47,20 +47,9 @@
   </div>
   <div id="err" class="banner err" hidden></div>
 
-  <div class="timer-card" id="timer-card">
-    <div class="clock" id="clock">0:00:00</div>
-    <div class="now" id="now-label">Timer stopped</div>
-    <button class="go" id="btn-go">Start</button>
-    <div class="activity" id="activity-row" hidden>
-      <span>Activity this 10 min</span>
-      <div class="bar"><i id="activity-bar"></i></div>
-      <b id="activity-pct">0%</b>
-    </div>
-  </div>
-
   <div id="entry-fields" class="entry-fields">
     <label>Project
-      <select id="client" aria-label="Project"></select>
+      <select id="client" aria-label="Project" title="Choose your project"></select>
     </label>
     <label id="task-field" hidden>Task
       <select id="task"></select>
@@ -69,18 +58,31 @@
       <input id="note" maxlength="200" placeholder="What are you working on?">
     </label>
   </div>
+
+  <div class="timer-card" id="timer-card">
+    <div class="clock" id="clock">0:00:00</div>
+    <div class="now" id="now-label">Timer stopped</div>
+    <button class="go" id="btn-go">Start</button>
+    <div class="activity" id="activity-row" hidden>
+      <span>Activity (10 min)</span>
+      <div class="bar"><i id="activity-bar"></i></div>
+      <b id="activity-pct">0%</b>
+    </div>
+  </div>
+
+
 </section>
 
 <!-- Idle review is modal; no running timer or screenshots until resolved. -->
 <div id="idle-overlay" class="idle-overlay" hidden>
   <section class="idle-dialog" role="dialog" aria-modal="true" aria-labelledby="idle-title" aria-describedby="idle-description">
-    <div class="idle-heading"><span class="idle-icon" aria-hidden="true">Ⅱ</span><div><h2 id="idle-title">Idle time detected</h2><p id="idle-description">Your timer was paused because no keyboard or mouse activity was detected.</p></div></div>
+    <div class="idle-heading"><span class="idle-icon" aria-hidden="true">Ⅱ</span><div><h2 id="idle-title">Idle time detected</h2><p id="idle-description">Your timer was paused while you were away. Choose whether to include that time.</p></div></div>
     <div class="idle-summary"><span>Unrecorded idle time</span><b id="idle-duration">0:00:00</b><small id="idle-project"></small></div>
     <fieldset class="idle-choices"><legend>Do you want to keep this idle time?</legend>
       <label class="idle-option"><input id="idle-discard" type="radio" name="idle-choice" value="discard" checked><span><b>No, discard the time</b><small>Do not add the inactive time to your total.</small></span></label>
       <label class="idle-option"><input id="idle-keep" type="radio" name="idle-choice" value="keep"><span><b>Yes, keep the time</b><small>Add the entire idle period at 0% activity.</small></span></label>
     </fieldset>
-    <p class="idle-note">Choose what to do next. Resuming starts a new tracking interval now.</p>
+    <p class="idle-note">Choose what to do next. Resume continues your current project timer.</p>
     <p id="idle-error" class="msg" hidden role="alert"></p>
     <div class="idle-actions"><button id="idle-stop" class="secondary">Stop timer</button><button id="idle-resume" class="primary">Resume timer</button></div>
   </section>

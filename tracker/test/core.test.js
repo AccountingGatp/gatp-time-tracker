@@ -143,9 +143,9 @@ test('download-to-desktop launch only accepts a verified company email hint, nev
 test('compact sizing ignores optional fields and expanded sizing accommodates them', async()=>{
   const {trackerWindowLayout:layout}=await import('../src/window-layout.js');
   assert.deepEqual(layout({compact:true}),{compact:false,width:400,height:450});
-  assert.deepEqual(layout({signedIn:true,compact:true,taskSelection:true,workNotes:true}),{compact:true,width:360,height:260});
-  assert.deepEqual(layout({signedIn:true}),{compact:false,width:410,height:350});
-  assert.equal(layout({signedIn:true,taskSelection:true,workNotes:true}).height,474);
+  assert.deepEqual(layout({signedIn:true,compact:true,taskSelection:true,workNotes:true}),{compact:true,width:334,height:218});
+  assert.deepEqual(layout({signedIn:true}),{compact:false,width:356,height:253});
+  assert.equal(layout({signedIn:true,taskSelection:true,workNotes:true}).height,361);
 });
 
 test('desktop renderer shows timer-only compact mode and project fields in expanded mode',async()=>{
@@ -177,7 +177,11 @@ test('desktop renderer shows timer-only compact mode and project fields in expan
   assert.equal(elements['note-field'].hidden,true);
   assert.match(elements.client.innerHTML,/Project A/);assert.match(elements.client.innerHTML,/Project B/);
   await elements['btn-menu'].onclick();assert.equal(menuOpened,true);
-  render({...state,running:null,compact:false});
+  render({...state,running:null,projectSeconds:1200,compact:false});
+  assert.equal(elements['clock'].textContent,'0:20:00');
+  render({...state,running:{...state.running,seconds:3},projectSeconds:1203,compact:false});
+  assert.equal(elements['clock'].textContent,'0:20:03');
+  render({...state,running:null,projectSeconds:0,compact:false});
   await elements['btn-go'].onclick();
   assert.equal(calls[0].clientId,1);assert.equal(calls[0].taskId,null);
   render({...state,selection:{clientId:1,taskId:9,note:'note'},taskSelectionEnabled:true,workNotesEnabled:true,compact:false});
@@ -225,11 +229,10 @@ test('idle review renderer requires radio choice and both stop/resume use select
   const elements=Object.fromEntries([...html.matchAll(/\bid="([^"]+)"/g)].map(m=>[m[1],{hidden:false,value:'',dataset:{},style:{},classList:{toggle(){}},setAttribute(){},focus(){},textContent:'',innerHTML:''}]));
   let render;const choices=[];
   const tracker={onState:fn=>render=fn,getState(){},resolveIdle:async choice=>{choices.push(choice);return {ok:true};}};
-  runInNewContext(js,{document:{getElementById:id=>elements[id]},window:{tracker},alert(){},console});
+  runInNewContext(js,{document:{getElementById:id=>elements[id]},window:{tracker,location:{search:'?idle=1'}},alert(){},console});
   const state={configured:true,user:{email:'employee@gatpsolutions.com'},profile:{full_name:'Employee'},clients:[{id:1,name:'Project A'}],tasks:[],selection:{clientId:1},todaySeconds:1800,canTrack:true,running:null};
   render({...state,idleReview:{id:'idle1',seconds:600,ready:false,project:'Project A'}});
-  assert.equal(elements['idle-overlay'].hidden,true);assert.equal(elements['btn-go'].disabled,true);
-  assert.equal(elements['today'].textContent,'Today 0:30');
+  assert.equal(elements['idle-overlay'].hidden,true);assert.equal(elements['v-main'].hidden,true);
   render({...state,idleReview:{id:'idle1',seconds:1200,ready:true,project:'Project A'}});
   assert.equal(elements['idle-overlay'].hidden,false);assert.equal(elements['idle-discard'].checked,true);
   assert.equal(elements['idle-duration'].textContent,'0:20:00');
@@ -241,4 +244,35 @@ test('idle review renderer requires radio choice and both stop/resume use select
   await elements['idle-resume'].onclick();
   assert.equal(choices[1].keep,true);assert.equal(choices[1].action,'resume');
   render({...state,idleReview:null});assert.equal(elements['idle-overlay'].hidden,true);
+});
+
+test('project clock accumulates same-project active/kept intervals, only resets on project change',async()=>{
+  const {selectProjectClock:choose,creditProjectClock:credit,projectClockSeconds:elapsed}=await import('../src/project-clock.js');
+  let clock=choose(null,1);
+  clock=credit(clock,1,1000,601000);
+  assert.equal(elapsed(clock,null,601000),600);
+  // Resume after discarding idle: no idle credit. Same project accumulates.
+  assert.equal(elapsed(clock,{clientId:1,startedAt:1201000},1231000),630);
+  // Keep idle: explicit credit; no counting decision time.
+  clock=credit(clock,1,601000,1201000);
+  assert.equal(elapsed(clock,{clientId:1,startedAt:1231000},1261000),1230);
+  clock=credit(clock,1,1231000,1261000);
+  assert.equal(choose(clock,1).seconds,1230);
+  assert.equal(choose(clock,2).seconds,0);
+  assert.equal(elapsed(choose(clock,2),{clientId:2,startedAt:1261000},1262000),1);
+  assert.equal(choose(choose(clock,2),1).seconds,0);
+});
+
+test('idle-return detection works after a delayed poll and does not react to idle rounding',async()=>{
+  const {makeIdleReview,inputReturned,missedIdleThreshold}=await import('../src/idle-review.js');
+  const run={id:'parent',owner:'employee',startedAt:1000,clientId:1};
+  const review=makeIdleReview(run,701000,600,'review');
+  review.lastInputAt=101000;
+  assert.equal(inputReturned(review,702700,601),false);
+  assert.equal(inputReturned(review,802000,701),false);
+  assert.equal(inputReturned(review,900000,9),true);
+  assert.equal(inputReturned(review,801000,0),true);
+  assert.equal(missedIdleThreshold(101000,701000,0,600),true);
+  assert.equal(missedIdleThreshold(101000,700000,0,600),false);
+  assert.equal(missedIdleThreshold(101000,800000,699,600),false);
 });

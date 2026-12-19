@@ -3,6 +3,7 @@ let S = null;            // last state from the main process
 let editingNote = false;
 let displayedIdle = null;
 let idleBusy = false;
+const isIdleWindow=window.location?.search==='?idle=1';
 
 const fmt = sec => {
   sec = Math.max(0, Math.round(sec || 0));
@@ -33,7 +34,8 @@ const escapeHtml = s => String(s).replace(/[&<>"]/g, c => ({ '&': '&amp;', '<': 
 
 function render(s) {
   S = s;
-  renderIdleReview(s.user ? s.idleReview : null);
+  if(isIdleWindow){ show(null);renderIdleReview(s.user?s.idleReview:null);return; }
+  renderIdleReview(null);
   if (!s.configured) return show('setup');
   if (!s.user) {
     $('login-company').textContent = s.company || '';
@@ -70,15 +72,18 @@ function render(s) {
   const pending=s.idleReview;
   $('timer-card').classList.toggle('running', !!r);
   $('timer-card').classList.toggle('paused', !!pending);
-  $('clock').textContent = fmt(r ? r.seconds : pending ? pending.seconds : 0);
+  $('clock').textContent = fmt(s.projectSeconds ?? r?.seconds ?? 0);
   $('now-label').textContent = r
     ? `${nameOf(s.clients,r.clientId)}${r.taskId&&s.taskSelectionEnabled?' · '+nameOf(s.tasks,r.taskId):''}`
-    : pending ? 'Idle time (not added)' : (clientId ? nameOf(s.clients,clientId) : 'Select a project in expanded view');
+    : pending ? 'Paused · '+fmt(pending.seconds)+' idle' : (clientId ? nameOf(s.clients,clientId) : 'Choose a project');
+  $('now-label').hidden=!compact&&!pending;
+  $('now-label').title=$('now-label').textContent;
+  $('client').title=clientId?nameOf(s.clients,clientId):'Choose your project';
   const go = $('btn-go');
-  go.textContent = r ? 'Stop' : pending ? 'Paused' : 'Start';
+  go.textContent = r ? 'Stop' : pending ? (pending.ready?'Review idle time':'Paused') : 'Start';
   go.classList.toggle('stop', !!r);
   go.classList.toggle('paused', !!pending);
-  go.disabled = !!pending || (!r && (!s.canTrack || !($('client').value && (!s.taskSelectionEnabled || $('task').value))));
+  go.disabled = (!!pending && !pending.ready) || (!r && (!s.canTrack || !($('client').value && (!s.taskSelectionEnabled || $('task').value))));
   $('client').disabled=!!pending; $('task').disabled=!!pending; $('note').disabled=!!pending;
   $('activity-row').hidden = !r;
   const pct = s.slotActivity ?? 0;
@@ -141,6 +146,7 @@ $('btn-signin').onclick=auth;
 $('btn-cancel-google').onclick=async()=>{const res=await window.tracker.cancelGoogleSignIn();if(res.error)$('login-msg').textContent=res.error;};
 
 $('btn-go').onclick = async () => {
+  if (S.idleReview?.ready) return window.tracker.stop();
   if (S.running) return window.tracker.stop();
   const res = await window.tracker.start({ clientId: Number($('client').value), taskId: S.taskSelectionEnabled?Number($('task').value):null, note: S.workNotesEnabled?$('note').value.trim():'' });
   if (res?.error) alert(res.error);

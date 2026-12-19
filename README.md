@@ -1,4 +1,4 @@
-# GATP Time Tracker v1.7.0
+# GATP Time Tracker v1.8.0
 
 An Electron time tracker (Windows/macOS) and web dashboard for the GATP team.
 
@@ -24,4 +24,4 @@ Use the minus button inside the tracker header to keep the compact timer visible
 
 ## Idle review and manual activity
 
-After 10 minutes without input (or a configured per-person threshold), the timer closes at the last input, then counts an unrecorded idle interval locally. On return, choose Keep (0% activity) or Discard, followed by Stop or Resume. Resume starts a new timer at the decision time; no screenshots or app usage are collected during the paused interval. Lock, sleep, shutdown and app closure are excluded. Kept idle and admin-added manual time appear as inactive timeline cards; both reduce weighted overall activity. Select a project in Timesheets or Reports to prefill Add time.
+After 10 minutes without input (or a configured per-person threshold), the timer closes at the last input, then counts an unrecorded idle interval locally. On return, choose Keep (0% activity) or Discard, followed by Stop or Resume. The review opens in its own small window, even when the main timer is hidden. Resume continues the displayed project total while starting a new database entry at the decision time. The displayed project timer resets only when switching projects and is separate from Today. No screenshots or app usage are collected during the paused interval. Lock and sleep also pause and offer review on return; their time is retained only by explicit choice. Shutdown and app-closed time are excluded. Kept idle and admin-added manual time appear as inactive timeline cards; both reduce weighted overall activity. Select a project in Timesheets or Reports to prefill Add time.
