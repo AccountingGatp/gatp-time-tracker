@@ -91,7 +91,7 @@ const state = {
   clients: [],
   tasks: [],
   selection: saved.selection || { clientId: null, taskId: null, note: '' },
-  projectClock: {clientId:null,seconds:0},
+  projectClock: {clientId:null,dayStart:null,seconds:0},
   lastInputAt: null,
   running: null,              // { id, clientId, taskId, note, startedAt }
   slot: null,                 // current 10-minute block
@@ -305,7 +305,7 @@ async function afterSignIn(user) {
   state.screenshotPlan = saved.owner === user.id && saved.screenshotPlan?.start === blockStart(Date.now()) ? saved.screenshotPlan : null;
   state.lastShot = saved.owner === user.id ? (saved.lastShot || null) : null;
   state.todayLocal = {}; state.todayServerSeconds = 0; state.todayDay=null;
-  state.projectClock=selectProjectClock(saved.owner===user.id?saved.projectClock:null,state.selection.clientId);
+  state.projectClock=selectProjectClock(saved.owner===user.id?saved.projectClock:null,state.selection.clientId,Date.now());
   state.lastInputAt=null;
   state.idleReview = saved.owner===user.id && saved.idleReview?.owner===user.id ? saved.idleReview : null;
   if(state.idleReview?.returnedAt==null && state.idleReview) state.idleReview.cutoff=Math.min(state.idleReview.cutoff??Infinity,Math.max(state.idleReview.since,saved.lastTickAt||state.idleReview.since));
@@ -505,8 +505,8 @@ async function startTimer(selection) {
   if (state.profile?.active !== true || !state.settingsLoaded) return { error: state.error || 'Connect to the server to verify your account and tracking settings.' };
   if (!validSelection({clientId,taskId,note},state.settings,state.clients,state.tasks)) return {error:state.settings.task_selection_enabled?'Select an active project and a valid task.':'Select an active project.'};
   if (state.running) await stopTimer();
-  state.projectClock=selectProjectClock(state.projectClock,clientId);
   const now = Date.now();
+  state.projectClock=selectProjectClock(state.projectClock,clientId,now);
   state.selection = { clientId, taskId, note: note || '' };
   state.running = { id: crypto.randomUUID(), clientId, taskId, note: note || '', startedAt: now, owner: state.user.id };
   state.todayLocal[state.running.id] = {start:now,end:now};
@@ -534,7 +534,7 @@ async function stopTimer(at = Date.now()) {
   flushSlot(true);
   state.todayLocal[r.id] = {start:r.startedAt,end};
   outbox.add({ type: 'update', table: 'time_entries', id: r.id, patch: { ended_at: iso(end), last_seen_at: iso(end) } }, `close:${r.id}`);
-  state.projectClock=creditProjectClock(state.projectClock,r.clientId,r.startedAt,end);
+  state.projectClock=creditProjectClock(state.projectClock,r.clientId,r.startedAt,end,Date.now());
   state.running = null; state.slot = null;
   persist(); updateTray(); sendState();
   log.info('Timer stopped');
@@ -554,7 +554,7 @@ ipcMain.handle('select', async (_e, sel) => {
     if(validSelection(state.selection,state.settings,state.clients,state.tasks)) await startTimer(state.selection);
     else await stopTimer();
   }
-  if(!state.running)state.projectClock=selectProjectClock(state.projectClock,state.selection.clientId);
+  if(!state.running)state.projectClock=selectProjectClock(state.projectClock,state.selection.clientId,Date.now());
   persist();updateTray(); sendState();
 });
 
@@ -565,7 +565,7 @@ function recoverUnfinished() {
   outbox.add({ type: 'update', table: 'time_entries', id: saved.running.id, patch: { ended_at: iso(end), last_seen_at: iso(end) } }, `close:${saved.running.id}`);
   log.info('Closed entry left open by previous session', saved.running.id);
   state.lastShot = saved.lastShot || null;
-  state.projectClock=creditProjectClock(state.projectClock,saved.running.clientId,saved.running.startedAt,end);
+  state.projectClock=creditProjectClock(state.projectClock,saved.running.clientId,saved.running.startedAt,end,Date.now());
   saved.running = null;
   persist();
 }
@@ -608,7 +608,7 @@ async function resolveIdle(choice={},recovering=false) {
       outbox.add({type:'insert',table:'time_entries',row:decision.row});
       const retainedEnd=Date.parse(decision.row.ended_at);
       state.todayLocal[decision.row.id]={start:review.since,end:retainedEnd};
-      state.projectClock=creditProjectClock(state.projectClock,review.selection.clientId,review.since,retainedEnd);
+      state.projectClock=creditProjectClock(state.projectClock,review.selection.clientId,review.since,retainedEnd,Date.now());
     }
     state.idleReview=null;
     closeIdleWindow();persist(); updateTray(); sendState();
@@ -642,6 +642,13 @@ async function tick() {
   const now=Date.now();
   const gap=now-state.lastTickAt;
   state.lastTickAt=now; tickCount++;
+  // Rollover even while stopped or minimized. Do not close, restart or modify
+  // the tracked database interval; the display clips elapsed time to today.
+  if(state.user && state.projectClock.dayStart!==localDayBounds(now)[0]){
+    state.projectClock=selectProjectClock(state.projectClock,state.running?.clientId??state.selection.clientId,now);
+    // Running entries are persisted by the existing safe heartbeat/idle path.
+    if(!state.running){persist();sendState();}
+  }
   const idleSec=powerMonitor.getSystemIdleTime();
   const idleLimit=idleThresholdSeconds(state.settings.idle_minutes);
   const osIdleState=powerMonitor.getSystemIdleState(Math.round(idleLimit));

@@ -1,13 +1,25 @@
-// Display clock for the current selected project. It is separate from the
-// daily aggregate and from the individual database entries.
-export function selectProjectClock(clock, clientId) {
-  return {clientId:clientId??null,seconds:clock?.clientId===clientId ? Math.max(0,Number(clock.seconds)||0):0};
+// Display clock for the selected project, scoped to the same local calendar
+// day as Today. It is separate from the daily aggregate and database entries.
+import { localDayBounds, overlapSeconds } from './idle-review.js';
+
+export function selectProjectClock(clock, clientId, now = Date.now()) {
+  const [dayStart] = localDayBounds(now);
+  // Old installers saved an undated clock. Its total cannot safely be assigned
+  // to any specific date, so discard that display-only value during migration.
+  const seconds = clock?.clientId === clientId && clock?.dayStart === dayStart
+    ? Math.max(0, Number(clock.seconds) || 0) : 0;
+  return { clientId: clientId ?? null, dayStart, seconds };
 }
-export function creditProjectClock(clock,clientId,start,end) {
-  const selected=selectProjectClock(clock,clientId);
-  return {...selected,seconds:selected.seconds+Math.max(0,Math.round((end-start)/1000))};
+
+export function creditProjectClock(clock, clientId, start, end, now = Date.now()) {
+  const selected = selectProjectClock(clock, clientId, now);
+  const [from, to] = localDayBounds(now);
+  return { ...selected, seconds: selected.seconds + overlapSeconds(start, end, from, to) };
 }
-export function projectClockSeconds(clock,run,now) {
-  if(!run)return Math.max(0,Number(clock?.seconds)||0);
-  return selectProjectClock(clock,run.clientId).seconds+Math.max(0,Math.round((now-run.startedAt)/1000));
+
+export function projectClockSeconds(clock, run, now) {
+  if (!run) return selectProjectClock(clock, clock?.clientId ?? null, now).seconds;
+  const [from, to] = localDayBounds(now);
+  return selectProjectClock(clock, run.clientId, now).seconds
+    + overlapSeconds(run.startedAt, now, from, to);
 }

@@ -246,21 +246,40 @@ test('idle review renderer requires radio choice and both stop/resume use select
   render({...state,idleReview:null});assert.equal(elements['idle-overlay'].hidden,true);
 });
 
-test('project clock accumulates same-project active/kept intervals, only resets on project change',async()=>{
+test('project clock accumulates active/kept intervals within the same project and date, resets on project change',async()=>{
   const {selectProjectClock:choose,creditProjectClock:credit,projectClockSeconds:elapsed}=await import('../src/project-clock.js');
-  let clock=choose(null,1);
-  clock=credit(clock,1,1000,601000);
-  assert.equal(elapsed(clock,null,601000),600);
+  const start=new Date(2026,11,19,12).getTime();
+  const at=secs=>start+secs*1000;
+  let clock=choose(null,1,at(0));
+  clock=credit(clock,1,at(0),at(600),at(600));
+  assert.equal(elapsed(clock,null,at(600)),600);
   // Resume after discarding idle: no idle credit. Same project accumulates.
-  assert.equal(elapsed(clock,{clientId:1,startedAt:1201000},1231000),630);
+  assert.equal(elapsed(clock,{clientId:1,startedAt:at(1200)},at(1230)),630);
   // Keep idle: explicit credit; no counting decision time.
-  clock=credit(clock,1,601000,1201000);
-  assert.equal(elapsed(clock,{clientId:1,startedAt:1231000},1261000),1230);
-  clock=credit(clock,1,1231000,1261000);
-  assert.equal(choose(clock,1).seconds,1230);
-  assert.equal(choose(clock,2).seconds,0);
-  assert.equal(elapsed(choose(clock,2),{clientId:2,startedAt:1261000},1262000),1);
-  assert.equal(choose(choose(clock,2),1).seconds,0);
+  clock=credit(clock,1,at(600),at(1200),at(1200));
+  assert.equal(elapsed(clock,{clientId:1,startedAt:at(1230)},at(1260)),1230);
+  clock=credit(clock,1,at(1230),at(1260),at(1260));
+  assert.equal(choose(clock,1,at(1260)).seconds,1230);
+  assert.equal(choose(clock,2,at(1260)).seconds,0);
+  assert.equal(elapsed(choose(clock,2,at(1260)),{clientId:2,startedAt:at(1260)},at(1261)),1);
+  assert.equal(choose(choose(clock,2,at(1260)),1,at(1260)).seconds,0);
+});
+
+test('project clock restores only current-day persisted time; legacy undated values reset safely',async()=>{
+  const {selectProjectClock:choose,creditProjectClock:credit,projectClockSeconds:elapsed}=await import('../src/project-clock.js');
+  const midnight=new Date(2026,11,21).getTime();
+  const prior=credit(null,1,midnight-7200000,midnight-3600000,midnight-3600000);
+  const saved=JSON.parse(JSON.stringify(prior));
+  assert.equal(choose(saved,1,midnight-1000).seconds,3600);
+  assert.equal(elapsed(saved,null,midnight-1000),3600);
+  assert.equal(choose(saved,1,midnight).seconds,0);
+  assert.equal(elapsed(saved,null,midnight),0);
+  assert.equal(choose({clientId:1,seconds:8628},1,midnight).seconds,0);
+  assert.equal(credit(saved,1,midnight-7200000,midnight-3600000,midnight+5000).seconds,0);
+  const running={clientId:1,startedAt:midnight-10000};
+  assert.equal(elapsed(saved,running,midnight),0);
+  assert.equal(elapsed(saved,running,midnight+15000),15);
+  assert.equal(credit(saved,1,running.startedAt,midnight+20000,midnight+20000).seconds,20);
 });
 
 test('idle-return detection works after a delayed poll and does not react to idle rounding',async()=>{

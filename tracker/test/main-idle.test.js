@@ -17,10 +17,10 @@ import * as layout from '../src/window-layout.js';
 import {fileURLToPath} from 'node:url';
 import * as auth from '../src/google-auth.js';
 
-function boot(t) {
+function boot(t, initial=1700000000000) {
   const dir=fs.mkdtempSync(path.join(tmpdir(),'gatp-main-'));
   t.after(()=>fs.rmSync(dir,{recursive:true,force:true}));
-  const initial=1700000000000; let now=initial,idleSec=0,os='active';
+  let now=initial,idleSec=0,os='active';
   class FakeDate extends Date {constructor(...args){super(...(args.length?args:[now]));}static now(){return now;}}
   const powerMonitor=new EventEmitter();
   powerMonitor.getSystemIdleTime=()=>idleSec;
@@ -43,7 +43,7 @@ function boot(t) {
   const api=ctx.api;const st=api.state;
   Object.assign(st,{user:{id:'employee',email:'employee@gatpsolutions.com'},profile:{active:true},settingsLoaded:true,clients:[{id:1,name:'A',active:true},{id:2,name:'B',active:true}]});
   api.createWindow();api.registerPowerEvents();
-  return {...api,initial,windows,queued,handlers,powerMonitor,
+  return {...api,initial,dir,windows,queued,handlers,powerMonitor,
     async at(seconds,idleness,system='active'){now=initial+seconds*1000;idleSec=idleness;os=system;await api.tick();},
     set(seconds,idleness,system='active'){now=initial+seconds*1000;idleSec=idleness;os=system;},
     get popup(){return windows.findLast(w=>w.query?.idle==='1'&&!w.dead);},
@@ -93,4 +93,51 @@ test('actual main: suspend and wake requests explicit review, stop keeps accepte
   assert.equal(h.state.running,null);assert.equal(h.displayed.projectSeconds,10);
   h.set(1001,0);await h.startTimer({clientId:1});await h.at(1005,0);
   assert.equal(h.displayed.projectSeconds,14);
+});
+
+
+test('actual main: stopped project counter resets at midnight, preserving previous entry and resetting Today',async t=>{
+  const h=boot(t,new Date(2026,11,20,23,59,0).getTime());
+  await h.startTimer({clientId:1});
+  for(let sec=1;sec<=20;sec++)await h.at(sec,0);
+  await h.stopTimer();assert.equal(h.displayed.projectSeconds,20);
+  assert.equal(h.displayed.todaySeconds,20);
+  const queueBefore=JSON.stringify(h.queued);
+  await h.at(59,0);assert.equal(h.displayed.projectSeconds,20);
+  await h.at(60,0);assert.equal(h.displayed.projectSeconds,0);assert.equal(h.displayed.todaySeconds,0);
+  assert.equal(JSON.stringify(h.queued),queueBefore,'rollover must not rewrite or close old entries');
+  assert.equal(JSON.parse(fs.readFileSync(path.join(h.dir,'state.json'),'utf8')).projectClock.seconds,0);
+  await h.startTimer({clientId:1});await h.at(65,0);
+  assert.equal(h.displayed.projectSeconds,5);assert.equal(h.displayed.todaySeconds,5);
+  await h.stopTimer();await h.startTimer({clientId:1});await h.at(70,0);
+  assert.equal(h.displayed.projectSeconds,10);
+});
+
+test('actual main: running timer crossing midnight counts only new-day seconds without restarting the database entry',async t=>{
+  const h=boot(t,new Date(2026,11,20,23,59,50).getTime());
+  await h.startTimer({clientId:1});
+  const id=h.state.running.id;
+  for(let sec=1;sec<=9;sec++)await h.at(sec,0);
+  assert.equal(h.displayed.projectSeconds,9);
+  await h.at(10,0);assert.equal(h.displayed.projectSeconds,0);assert.equal(h.displayed.todaySeconds,0);
+  for(let sec=11;sec<=15;sec++)await h.at(sec,0);
+  assert.equal(h.state.running.id,id);assert.equal(h.displayed.projectSeconds,5);assert.equal(h.displayed.todaySeconds,5);
+  await h.stopTimer();assert.equal(h.displayed.projectSeconds,5);
+  const inserts=h.queued.filter(v=>v.table==='time_entries'&&v.type==='insert');
+  const closed=h.queued.find(v=>v.id===id&&v.patch?.ended_at);
+  assert.equal(inserts.length,1);assert.equal(Date.parse(closed.patch.ended_at)-Date.parse(inserts[0].row.started_at),15000);
+});
+
+test('actual main: retained overnight idle credits only new-day seconds to display',async t=>{
+  const h=boot(t,new Date(2026,11,20,23,45).getTime());
+  await h.startTimer({clientId:1});
+  for(let sec=1;sec<=60;sec++)await h.at(sec,0);
+  for(let sec=61;sec<=660;sec++)await h.at(sec,sec-60,'idle');
+  assert.equal(h.displayed.projectSeconds,60);assert.ok(h.state.idleReview);
+  await h.at(900,840,'idle');assert.equal(h.displayed.projectSeconds,0);
+  await h.at(915,0);assert.ok(h.popup);
+  await h.resolveIdle({keep:true,action:'stop'});
+  assert.equal(h.displayed.projectSeconds,15);assert.equal(h.displayed.todaySeconds,15);
+  const retained=h.queued.find(v=>v.row?.source==='idle');
+  assert.equal(Date.parse(retained.row.ended_at)-Date.parse(retained.row.started_at),855000);
 });
