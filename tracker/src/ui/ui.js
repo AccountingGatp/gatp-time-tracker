@@ -48,13 +48,9 @@ function render(s) {
 
   $('who').textContent = s.profile?.full_name || s.user.email;
   $('today').textContent = `Today ${fmtHM(s.todaySeconds)}`;
-  const compact = !!s.compact;
-  $('v-main').classList.toggle('compact', compact);
-  $('entry-fields').hidden = compact;
-  $('btn-menu').hidden = compact;
-  $('btn-layout').textContent = compact ? '□' : '−';
-  $('btn-layout').title = compact ? 'Expand to select project' : 'Compact timer view';
-  $('btn-layout').setAttribute('aria-label', $('btn-layout').title);
+  $('avatar').textContent = (s.profile?.full_name || s.user.email).trim().slice(0,1).toUpperCase();
+  $('day-label').textContent = new Date().toLocaleDateString([], {weekday:'long', day:'numeric', month:'long', year:'numeric'});
+  $('day-total').textContent = fmt(s.todaySeconds);
   $('perm').hidden = !(s.needsScreenPermission && s.screenshotsEnabled);
   const err = s.error || (s.failedCount ? 'Some records need IT review (see tracker log).' : '');
   $('err').hidden = !err; $('err').textContent = err;
@@ -76,7 +72,10 @@ function render(s) {
   $('now-label').textContent = r
     ? `${nameOf(s.clients,r.clientId)}${r.taskId&&s.taskSelectionEnabled?' · '+nameOf(s.tasks,r.taskId):''}`
     : pending ? 'Paused · '+fmt(pending.seconds)+' idle' : (clientId ? nameOf(s.clients,clientId) : 'Choose a project');
-  $('now-label').hidden=!compact&&!pending;
+  $('now-label').hidden=false;
+  $('timer-status').textContent = pending ? 'Paused' : r ? 'Tracking' : 'Stopped';
+  $('day-status').textContent = pending ? 'Paused for idle time' : r ? 'Tracking' : 'Stopped';
+  $('capture-status').textContent = pending || !r ? 'Screenshots are not being captured.' : s.screenshotsEnabled ? 'Automatic screenshots enabled while active.' : 'Screenshots disabled by your administrator.';
   $('now-label').title=$('now-label').textContent;
   $('client').title=clientId?nameOf(s.clients,clientId):'Choose your project';
   const go = $('btn-go');
@@ -161,7 +160,8 @@ $('task').onchange = () => window.tracker.select({ clientId: Number($('client').
 $('note').onfocus = () => { editingNote = true; };
 $('note').onblur = () => { editingNote = false; window.tracker.select({ note: $('note').value.trim() }); };
 $('btn-perm').onclick = () => window.tracker.openScreenPermission();
-$('btn-layout').onclick = () => window.tracker.setCompact(!S?.compact);
+$('btn-dashboard').onclick = () => window.tracker.openDashboard();
+$('btn-wide-menu').onclick = () => window.tracker.showTrackerMenu();
 $('btn-menu').onclick = () => window.tracker.showTrackerMenu();
 
 window.tracker.onState(render);

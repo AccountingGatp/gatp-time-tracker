@@ -1,4 +1,4 @@
-# GATP Time Tracker v1.8.1
+# GATP Time Tracker v1.9.0
 
 An Electron time tracker (Windows/macOS) and web dashboard for the GATP team.
 
@@ -20,7 +20,7 @@ Project selection is required. Task selection and work notes default to off and 
 
 ## Compact desktop tracker
 
-Use the minus button inside the tracker header to keep the compact timer visible. Expand with the square button or maximize the window to change projects or use enabled task/work-note fields. Normal OS minimize hides the window without stopping the timer. Restore to the compact view. Dashboard access, launch preferences, tracking disclosure and sign-out are available from the expanded tracker menu and system tray. Routine sync badges and screenshot previews are no longer shown; permission or actual tracking errors remain visible.
+The restored desktop window is a compact timer with the project dropdown. Use the native maximize/restore controls to switch between the compact timer and the full responsive workspace. Normal OS minimize hides the window without stopping the timer. Dashboard access, launch preferences, tracking disclosure and sign-out are available from the tracker menu and system tray. Routine sync badges and screenshot previews are not shown; permission or actual tracking errors remain visible.
 
 ## Idle review and manual activity
 

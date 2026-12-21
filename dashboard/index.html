@@ -6,60 +6,98 @@
 <title>GATP Time Tracker — Dashboard</title>
 <style>
 :root {
-  --page: #f6f7f9; --card: #fff; --ink: #191919; --ink2: #666; --line: #e5e7eb; --grid: #e7e7e7;
-  --brand: #1f6feb; --series: #257de0;
-  --good: #0aac23; --warn: #fbb315; --serious: #f18a59; --crit: #dc3c3d; --good-ink: #006c10;
-  font: 13px/1.45 -apple-system, "Segoe UI", system-ui, sans-serif; color: var(--ink);
+  --page: #f3f5f8; --card: #fff; --ink: #16283d; --ink2: #657489; --line: #dfe5ed; --grid: #e4eaf1;
+  --brand: #1767d2; --series: #397bc7;
+  --good: #158447; --warn: #fbb315; --serious: #f18a59; --crit: #dc3c3d; --good-ink: #006c10;
+  font: 13px/1.55 -apple-system, "Segoe UI", system-ui, sans-serif; color: var(--ink);
 }
 * { box-sizing: border-box; }
 body { margin: 0; background: var(--page); }
 [hidden] { display: none !important; }
 button { font: inherit; cursor: pointer; }
-input, select, textarea { font: inherit; padding: 6px 9px; border: 1px solid #d5d9e0; border-radius: 7px; background: #fff; color: var(--ink); }
+input, select, textarea { font: inherit; padding: 8px 10px; border: 1px solid #d5d9e0; border-radius: 7px; background: #fff; color: var(--ink); }
 textarea { width: 100%; min-height: 90px; resize: vertical; }
-.btn { border: 1px solid #d5d9e0; background: #fff; border-radius: 7px; padding: 6px 12px; }
+.btn { border:1px solid #d3dde8; background:#fff; border-radius:8px; padding:8px 13px; color:var(--ink); font-weight:550; transition:background .15s; }
+.btn:hover { background:#edf3fa; }
+.btn.primary:hover { background:#1257b6; }
+button:focus-visible,input:focus-visible,select:focus-visible,textarea:focus-visible,a:focus-visible { outline:2px solid #6c9de3; outline-offset:2px; }
 .btn.primary { background: var(--brand); border-color: var(--brand); color: #fff; font-weight: 600; }
 .btn.danger { color: var(--crit); }
-.btn.small { padding: 3px 8px; font-size: 12px; }
+.btn.small { padding: 6px 10px; font-size: 12px; }
 .link { background: none; border: 0; color: var(--brand); padding: 0; }
 .muted { color: var(--ink2); }
 .num { font-variant-numeric: tabular-nums; text-align: right; white-space: nowrap; }
 
-/* top bar */
-.top { display: flex; align-items: center; gap: 22px; background: #fff; border-bottom: 1px solid var(--line); padding: 0 22px; height: 54px; position: sticky; top: 0; z-index: 5; }
-.top .brand { font-weight: 700; font-size: 15px; display: flex; gap: 9px; align-items: center; }
-.top .brand i { width: 24px; height: 24px; border-radius: 7px; background: var(--brand); display: inline-block; }
-nav { display: flex; gap: 4px; height: 100%; overflow-x:auto; }
-nav button {white-space:nowrap;}
-.top .brand,.top .me {flex-shrink:0;}
-.downloads-grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(230px,1fr));gap:14px;margin:16px 0;}
-.downloads-grid .card{display:flex;flex-direction:column;gap:10px;margin:0;}
-.downloads-grid .btn{align-self:flex-start;text-decoration:none;display:inline-block;}
-.download-step{max-width:840px;}
-.download-step h1{font-size:21px;margin:0 0 6px;}
-@media(max-width:800px){.top{height:auto;flex-wrap:wrap;gap:8px;padding:10px 14px;}.top nav{order:3;flex:1 1 100%;height:40px;}.top .brand{font-size:14px;}.top .me{margin-left:auto;}main{padding:12px;}}
-nav button { background: none; border: 0; border-bottom: 2px solid transparent; padding: 0 12px; color: var(--ink2); font-weight: 600; }
-nav button.on { color: var(--ink); border-bottom-color: var(--brand); }
-.top .me { margin-left: auto; display: flex; gap: 14px; align-items: center; color: var(--ink2); }
-
+/* Application shell */
+.shell { display:grid; grid-template-columns:246px minmax(0,1fr); min-height:100vh; }
+.sidebar { position:sticky; top:0; height:100vh; overflow-y:auto; padding:26px 16px 16px; display:flex; flex-direction:column; background:#14263d; color:#fff; }
+.sidebar-brand { display:flex; align-items:center; gap:12px; padding:0 9px 28px; }
+.brand-mark { display:grid; place-items:center; flex:none; width:38px; height:38px; font-size:18px; font-weight:700; background:#2875d7; border-radius:11px; color:#fff; }
+.sidebar-brand b { display:block; font-size:17px; font-weight:700; overflow-wrap:anywhere; }
+.sidebar-brand small { display:block; color:#aebed1; font-size:12px; margin-top:2px; }
+.sidebar nav { display:flex; flex-direction:column; gap:19px; }
+.nav-group { display:flex; flex-direction:column; gap:4px; }
+.nav-label { color:#a8bcd2; font-size:10px; font-weight:700; text-transform:uppercase; letter-spacing:1px; padding:0 12px 6px; }
+.sidebar nav button { display:flex; align-items:center; gap:11px; width:100%; white-space:nowrap; text-align:left; min-height:43px; padding:10px 12px; border:0; border-radius:8px; background:transparent; color:#d3dfec; font-weight:500; }
+.sidebar nav button:hover { background:#223953; color:#fff; }
+.sidebar nav button.on { color:#fff; font-weight:650; background:#294968; box-shadow:inset 3px 0 #81bbff; }
+.nav-icon { width:17px; height:17px; flex:none; display:grid; place-items:center; color:#b5cbe4; font-size:17px; line-height:1; }
+.sidebar nav button.on .nav-icon { color:#a4ceff; }
+.sidebar-footer { margin-top:auto; padding:20px 6px 3px; border-top:1px solid #ffffff20; }
+.sidebar-account { display:flex; align-items:center; gap:10px; min-width:0; }
+.avatar { width:35px; height:35px; border-radius:50%; flex:none; display:grid; place-items:center; background:#345778; color:white; font-weight:700; font-size:15px; }
+.account-details { min-width:0; flex:1; }
+.account-details b,.account-details small { display:block; overflow:hidden; white-space:nowrap; text-overflow:ellipsis; }
+.account-details small { color:#aebed1; font-size:11px; }
+.sidebar .link { display:block; margin:13px 0 0 45px; color:#c2d8f0; font-size:12px; }
+.workspace { min-width:0; }
+.top { display:flex; align-items:center; justify-content:space-between; gap:16px; background:#fff; border-bottom:1px solid var(--line); padding:19px 30px; min-height:79px; }
+.page-heading { min-width:0; }
+.page-heading h1 { margin:0; font-size:25px; font-weight:700; letter-spacing:-.65px; color:var(--ink); }
+.page-heading p { margin:4px 0 0; color:var(--ink2); font-size:12px; }
+.top .role { flex:none; border:1px solid #dbe4ef; color:#415a76; background:#f5f8fc; border-radius:20px; padding:6px 11px; font-size:11px; font-weight:650; }
+.mobile-nav,.nav-backdrop { display:none; }
+.downloads-grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(220px,1fr)); gap:16px; margin:20px 0; }
+.downloads-grid .card { display:flex; flex-direction:column; gap:10px; margin:0; }
+.downloads-grid .btn { align-self:flex-start; text-decoration:none; display:inline-block; margin-top:auto; }
+.download-step { max-width:1120px; }
+.download-step h1 { font-size:21px; margin:0 0 6px; }
+@media(max-width:800px) {
+  .shell { grid-template-columns:minmax(0,1fr); }
+  .sidebar { position:fixed; top:0; bottom:0; left:0; height:100dvh; width:246px; z-index:12; transform:translateX(-100%); visibility:hidden; transition:transform .16s,visibility .16s; box-shadow:8px 0 30px #14263d26; }
+  .shell.nav-open .sidebar { transform:translateX(0); visibility:visible; }
+  .nav-open .nav-backdrop { display:block; position:fixed; inset:0; border:0; background:#12253b55; z-index:11; }
+  .mobile-nav { display:inline-flex; align-items:center; justify-content:center; width:36px; height:36px; flex:none; margin:0; font-size:18px; }
+  .top { padding:15px 18px; justify-content:flex-start; gap:12px; }
+  .top .role { margin-left:auto; }
+  .page-heading h1 { font-size:20px; }
+  .page-heading p { font-size:11px; }
+}
 /* filters */
-.filters { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; padding: 14px 22px 0; }
-.filters label { display: flex; gap: 6px; align-items: center; color: var(--ink2); }
-main { padding: 14px 22px 40px; }
-.card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 14px; }
-.card h2 { font-size: 14px; margin: 0 0 12px; display: flex; align-items: center; gap: 10px; }
+.filters { display:flex; flex-wrap:wrap; gap:10px; align-items:flex-end; margin:24px 30px 0; padding:15px 17px; background:white; border:1px solid var(--line); border-radius:12px; }
+.filters:empty { display:none; }
+.filters label { display:flex; flex-direction:column; gap:5px; color:var(--ink2); font-weight:600; font-size:11px; min-width:0; max-width:100%; }
+.filters select,.filters input { font-weight:500; font-size:13px; max-width:100%; min-height:36px; }
+.filters input[type=date] { max-width:150px; }
+main { padding:24px 30px 40px; min-width:0; }
+.card { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px; margin-bottom:18px; box-shadow:0 3px 12px #14263d05; min-width:0; overflow-x:auto; }
+.card h2 { font-size:15px; margin:0 0 16px; display:flex; flex-wrap:wrap; align-items:center; gap:10px; }
+.card h2 .muted { font-size:12px; }
 .card h2 .spacer { flex: 1; }
 
 /* tiles */
-.tiles { display: grid; grid-template-columns: repeat(4, 1fr); gap: 12px; margin-bottom: 14px; }
-.tile { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 14px 16px; }
-.tile small { color: var(--ink2); display: block; }
-.tile b { font-size: 24px; font-variant-numeric: tabular-nums; }
+.tiles { display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:16px; margin-bottom:20px; }
+.tile { background:var(--card); border:1px solid var(--line); border-radius:14px; padding:20px; box-shadow:0 3px 12px #14263d05; min-width:0; }
+.tile small { color:var(--ink2); display:block; font-size:12px; font-weight:600; margin-bottom:8px; }
+.tile b { font-size:30px; letter-spacing:-.7px; font-variant-numeric:tabular-nums; }
 
 /* tables */
 table { width: 100%; border-collapse: collapse; }
-th { text-align: left; font-weight: 600; color: var(--ink2); font-size: 12px; padding: 7px 8px; border-bottom: 1px solid var(--line); white-space: nowrap; background: #fff; }
-td { padding: 7px 8px; border-bottom: 1px solid #f0f1f4; vertical-align: middle; }
+th { text-align: left; font-weight: 600; color: var(--ink2); font-size: 12px; padding: 11px 12px; border-bottom: 1px solid var(--line); white-space: nowrap; background: #f5f7fa; }
+td { padding:12px; border-bottom:1px solid #edf0f4; vertical-align:middle; }
+tbody tr:last-child td { border-bottom:0; }
+tfoot { background:#f3f6fa; }
+tr.click td:first-child { font-weight:600; }
 tr.click:hover td { background: #f5f8ff; cursor: pointer; }
 tr.sub td:first-child { padding-left: 28px; color: var(--ink2); }
 td.zero { color: #c3c7cf; }
@@ -73,8 +111,8 @@ td.zero { color: #c3c7cf; }
 
 /* bars (single series, one hue) */
 .barcell { width: 34%; }
-.bar { height: 10px; background: transparent; }
-.bar i { display: block; height: 100%; background: var(--series); border-radius: 0 4px 4px 0; min-width: 2px; }
+.bar { height: 9px; background:#e9eff6; border-radius:6px; overflow:hidden; }
+.bar i { display: block; height: 100%; background: var(--series); border-radius: 6px; min-width: 2px; }
 
 /* now working */
 .live { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -108,15 +146,26 @@ td.zero { color: #c3c7cf; }
 .form-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
 
 /* auth */
-.auth { max-width: 380px; margin: 12vh auto; background: #fff; border: 1px solid var(--line); border-radius: 14px; padding: 26px; display: flex; flex-direction: column; gap: 10px; }
-.auth h1 { font-size: 18px; margin: 0 0 6px; }
+.auth { max-width:420px; margin:12vh auto; background:#fff; border:1px solid var(--line); border-radius:18px; padding:32px; display:flex; flex-direction:column; gap:12px; box-shadow:0 12px 42px #14263d0c; }
+.auth .brand-mark { margin-bottom:8px; }
+.auth p { margin:0 0 6px; }
+.auth .btn { min-height:44px; }
+.auth h1 { font-size:24px; margin:0 0 4px; letter-spacing:-.6px; }
 .auth input { width: 100%; padding: 9px 10px; }
 .msg { color: var(--crit); min-height: 18px; }
 .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #191919; color: #fff; padding: 8px 16px; border-radius: 8px; z-index: 30; }
 .tag { font-size: 11px; border-radius: 10px; padding: 1px 7px; background: #eef0f4; color: var(--ink2); }
 .tag.manual { background: #fff4dd; color: #8a5a00; }
 .empty { color: var(--ink2); padding: 24px; text-align: center; }
-.grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
+.grid2 { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1fr); gap:18px; }
+.projects-only { max-width:1000px; }
+.form-row label { color:#42536a; font-weight:500; }
+.form-row input[type=checkbox] { width:16px; height:16px; accent-color:var(--brand); vertical-align:middle; margin-right:8px; }
+.form-row input,.form-row select { max-width:100%; }
+.drawer table { min-width:450px; }
+.drawer .day { overflow-x:auto; }
+@media(max-width:800px) { .filters { margin:16px 15px 0; padding:12px; } main { padding:16px 15px 28px; } .card { padding:15px; } .tile { padding:15px; } .tile b { font-size:25px; } .auth { margin:10vh 16px; } }
+@media(max-width:500px) { .page-heading p,.top .role { display:none; } .filters select { max-width:240px; } .tiles { gap:10px; } .tile { padding:12px; } .tile b { font-size:23px; } }
 @media (max-width: 1000px) { .tiles { grid-template-columns: repeat(2, 1fr); } .grid2 { grid-template-columns: 1fr; } }
 </style>
 </head>
@@ -163,7 +212,7 @@ function setupScreen() {
 
 function loginScreen(msg = '') {
   me=null;isAdmin=canAdmin=false;
-  app.innerHTML=`<div class="auth"><h1>GATP Time Tracker</h1>
+  app.innerHTML=`<div class="auth"><div class="brand-mark" aria-hidden="true">G</div><h1>GATP Time Tracker</h1>
     <p class="muted">Sign in with your @gatpsolutions.com Google account. Your employee profile is created automatically on first sign-in.</p>
     <div class="msg" id="m" role="status" aria-live="polite">${esc(msg)}</div>
     <button class="btn primary" id="go">Continue with Google</button>
@@ -292,24 +341,54 @@ const rangeEnd = () => addDays(parseDay(F.to), 1).toISOString();
 const rangeDays = () => { const out = []; for (let d = parseDay(F.from); d <= parseDay(F.to); d = addDays(d, 1)) out.push(dayKey(d)); return out; };
 
 // ======================================================= shell
-const TABS = [
-  ['timesheets', 'Timesheets'], ['reports', 'Reports'], ['screenshots', 'Screenshots'], ['apps', 'Apps & sites'],
-  ['team', 'Team', true], ['clients', 'Projects', true], ['settings', 'Settings', true], ['downloads', 'Download app'],
+const NAV_GROUPS = [
+  ['Workspace', [['timesheets','Timesheets','▤'], ['reports','Reports','▥']]],
+  ['Activity', [['screenshots','Screenshots','▣'], ['apps','Apps & sites','⊞']]],
+  ['Administration', [['team','Team','♙',true], ['clients','Projects','▱',true], ['settings','Settings','⚙',true]]],
+  ['Desktop', [['downloads','Download app','↓']]],
 ];
+const PAGE_DETAILS = {
+  timesheets:['Timesheets','Review tracked time by person and date'],
+  reports:['Reports','Analyze hours and activity across projects'],
+  screenshots:['Screenshots','Review the activity timeline and captures'],
+  apps:['Apps & sites','Review recorded application and website usage'],
+  team:['Team','Manage employee access and tracking preferences'],
+  clients:['Projects','Manage projects and enabled tasks'],
+  settings:['Settings','Manage tracking and screenshot policies'],
+  downloads:['Download app','Install the desktop time tracker'],
+};
 
 function renderShell() {
+  const [title,description] = PAGE_DETAILS[F.tab] || PAGE_DETAILS.timesheets;
+  const displayName = me.full_name || me.email;
+  const role = canAdmin ? 'Administrator' : isAdmin ? 'Manager' : 'Employee';
   app.innerHTML = `
-    <div class="top">
-      <div class="brand"><i></i>${esc(settings.company_name || 'GATP')} · Time</div>
-      <nav>${TABS.filter(t => !t[2] || canAdmin).map(([k, l]) => `<button data-tab="${k}" class="${F.tab === k ? 'on' : ''}">${l}</button>`).join('')}</nav>
-      <div class="me">${esc(me.full_name || me.email)} <button class="link" id="signout">Sign out</button></div>
-    </div>
-    <div class="filters" id="filters"></div>
-    <main id="main"></main>`;
+    <div class="shell" id="shell">
+      <button class="nav-backdrop" id="nav-backdrop" aria-label="Close navigation" tabindex="-1"></button>
+      <aside class="sidebar" id="sidebar">
+        <div class="sidebar-brand"><div class="brand-mark" aria-hidden="true">G</div><div><b>${esc(settings.company_name || 'GATP')}</b><small>Time Tracker</small></div></div>
+        <nav aria-label="Main navigation">${NAV_GROUPS.map(([group,items])=>{
+          const visible=items.filter(t=>!t[3]||canAdmin);
+          return visible.length ? `<div class="nav-group"><div class="nav-label">${group}</div>${visible.map(([k,l,icon])=>`<button data-tab="${k}" class="${F.tab===k?'on':''}" ${F.tab===k?'aria-current="page"':''}><span class="nav-icon" aria-hidden="true">${icon}</span>${l}</button>`).join('')}</div>`:'';
+        }).join('')}</nav>
+        <div class="sidebar-footer"><div class="sidebar-account"><div class="avatar" aria-hidden="true">${esc(displayName.trim().slice(0,1).toUpperCase())}</div><div class="account-details"><b title="${esc(displayName)}">${esc(displayName)}</b><small>${role}</small></div></div><button class="link" id="signout">Sign out</button></div>
+      </aside>
+      <div class="workspace">
+        <header class="top"><button id="mobile-nav" class="btn mobile-nav" aria-label="Open navigation" aria-controls="sidebar" aria-expanded="false">☰</button><div class="page-heading"><h1>${title}</h1><p>${description}</p></div><span class="role">${role}</span></header>
+        <div class="filters" id="filters"></div>
+        <main id="main"></main>
+      </div>
+    </div>`;
+  const shell=document.getElementById('shell');
+  const navToggle=document.getElementById('mobile-nav');
+  const closeNav=()=>{shell.classList.remove('nav-open');navToggle.setAttribute('aria-expanded','false');navToggle.setAttribute('aria-label','Open navigation');};
+  navToggle.onclick=()=>{const open=shell.classList.toggle('nav-open');navToggle.setAttribute('aria-expanded',String(open));navToggle.setAttribute('aria-label',open?'Close navigation':'Open navigation');};
+  document.getElementById('nav-backdrop').onclick=closeNav;
+  shell.addEventListener('keydown',e=>{if(e.key==='Escape'&&shell.classList.contains('nav-open')){closeNav();navToggle.focus();}});
   app.querySelectorAll('nav button').forEach(b => b.onclick = () => { F.tab = b.dataset.tab; renderShell(); });
   document.getElementById('signout').onclick = async () => { closeDrawer(); await sb.auth.signOut({scope:'local'}); loginScreen(); };
   renderFilters();
-  renderTab();
+  return renderTab();
 }
 
 function renderFilters() {
@@ -334,7 +413,7 @@ function renderFilters() {
         ${[['today', 'Today'], ['yesterday', 'Yesterday'], ['this-week', 'This week'], ['last-week', 'Last week'], ['this-month', 'This month'], ['last-month', 'Last month'], ['custom', 'Custom']]
           .map(([k, l]) => `<option value="${k}" ${F.preset === k ? 'selected' : ''}>${l}</option>`).join('')}
       </select></label>
-      <input type="date" id="f-from" value="${F.from}"> – <input type="date" id="f-to" value="${F.to}">
+      <label>From <input type="date" id="f-from" value="${F.from}"></label><label>To <input type="date" id="f-to" value="${F.to}"></label>
       ${personSel}
       ${['reports','timesheets'].includes(t) ? `<label>Project <select id="f-client"><option value="">All projects</option>${clients.map(c => `<option value="${c.id}" ${String(F.client) === String(c.id) ? 'selected' : ''}>${esc(c.name)}</option>`).join('')}</select></label>` : ''}
       ${t === 'reports' ? `<label>Group by <select id="f-group">${[['client', 'Project'], ['client-person', 'Project → person'], ['person', 'Person'], ['person-client', 'Person → project'], ['task', 'Task']].map(([k, l]) => `<option value="${k}" ${F.group === k ? 'selected' : ''}>${l}</option>`).join('')}</select></label>` : ''}`;
@@ -351,7 +430,7 @@ function renderFilters() {
 function renderTab() {
   const main = document.getElementById('main');
   main.innerHTML = '<div class="empty">Loading…</div>';
-  ({ timesheets, reports, screenshots, apps, team, clients: clientsTab, settings: settingsTab, downloads: downloadsTab })[F.tab](main)
+  return ({ timesheets, reports, screenshots, apps, team, clients: clientsTab, settings: settingsTab, downloads: downloadsTab })[F.tab](main)
     .catch(e => { main.innerHTML = `<div class="card msg">${esc(e.message)}</div>`; });
 }
 
@@ -410,6 +489,12 @@ async function timesheets(main) {
   const overallActivity=weightedActivity(entries);
 
   main.innerHTML = `
+    <div class="tiles">
+      <div class="tile"><small>Total tracked time</small><b>${hm(grand)}</b></div>
+      <div class="tile"><small>Average activity</small><b>${overallActivity==null?'–':overallActivity+'%'}</b></div>
+      <div class="tile"><small>${isAdmin?'People with time':'Projects worked on'}</small><b>${isAdmin?new Set(entries.map(e=>e.user_id)).size:new Set(entries.map(e=>e.client_id)).size}</b></div>
+      <div class="tile"><small>${isAdmin?'Tracking now':'Tracked days'}</small><b>${isAdmin?live.length:new Set(entries.flatMap(e=>splitEntry(e,rangeStart(),rangeEnd()).map(part=>dayKey(new Date(part.range_start))))).size}</b></div>
+    </div>
     ${isAdmin ? `<div class="card"><h2>Working now <span class="muted" style="font-weight:400">${live.length} of ${people.filter(p => p.active).length}</span></h2>
       <div class="live">${live.length ? live.map(l => `<span>${esc(personName(l.user_id))} — ${esc(l.client_name || '')} · ${esc(l.task_name || '')} since ${time(l.started_at)}</span>`).join('') : '<span class="muted" style="background:none;border:0">Nobody is tracking right now.</span>'}</div></div>` : ''}
     <div class="card"><h2>Timesheet <span class="muted" style="font-weight:400">click a person for their entries</span><span class="spacer"></span>
@@ -750,7 +835,7 @@ function employeeTracking(p) {
 async function clientsTab(main) {
   await loadRefs();
   const general = tasks.filter(t => t.client_id == null);
-  main.innerHTML = `<div class="grid2">
+  main.innerHTML = `<div class="${settings.task_selection_enabled?'grid2':'projects-only'}">
     <div class="card"><h2>Projects <span class="muted" style="font-weight:400">${clients.filter(c => c.active).length} active</span></h2>
       <div class="form-row"><textarea id="new-clients" style="min-height:60px" placeholder="Add projects, one per line"></textarea></div>
       <div class="form-row"><button class="btn primary" id="add-clients">Add projects</button></div>

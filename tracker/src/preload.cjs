@@ -3,7 +3,6 @@ const { contextBridge, ipcRenderer } = require('electron');
 contextBridge.exposeInMainWorld('tracker', {
   onState: cb => ipcRenderer.on('state', (_e, s) => cb(s)),
   getState: () => ipcRenderer.invoke('get-state'),
-  setCompact: compact => ipcRenderer.invoke('set-compact', compact),
   showTrackerMenu: () => ipcRenderer.invoke('show-tracker-menu'),
   signInWithGoogle: () => ipcRenderer.invoke('google-sign-in'),
   cancelGoogleSignIn: () => ipcRenderer.invoke('cancel-google-sign-in'),

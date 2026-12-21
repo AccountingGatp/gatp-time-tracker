@@ -136,7 +136,7 @@ function syncWindowLayout() {
   if (!win || win.isDestroyed()) return;
   const signedIn = !!state.user;
   if (signedIn !== lastSignedIn) {
-    compactMode = false;
+    compactMode = signedIn && !win.isMaximized();
     lastSignedIn = signedIn;
     appliedLayout = '';
   }
@@ -156,6 +156,12 @@ function setCompactMode(value) {
   settingLayout = true;
   compactMode = value === true;
   if (win.isMaximized() && compactMode) win.unmaximize();
+  else if (!compactMode) {
+    settingLayout = false;
+    if (!win.isMaximized()) win.maximize();
+    else sendState();
+    return;
+  }
   settingLayout = false;
   appliedLayout = '';
   syncWindowLayout();
@@ -165,7 +171,7 @@ function setCompactMode(value) {
 
 function createWindow() {
   win = new BrowserWindow({
-    width: 400, height: 450, useContentSize: true, minWidth: 310, minHeight: 192,
+    width: 400, height: 450, useContentSize: true, minWidth: 310, minHeight: 245,
     resizable: true, maximizable: true, fullscreenable: false,
     title: 'GATP Time Tracker', show: false, backgroundColor: '#f6f7f9',
     icon: path.join(__dirname, 'assets', 'icon.png'),
@@ -179,7 +185,7 @@ function createWindow() {
     if (!settingLayout && state.user) { compactMode=true; appliedLayout=''; sendState(); }
   });
   // Normal OS minimize still sends the app to the taskbar/dock. Restoring it
-  // returns to the compact timer. The in-app minus button keeps it visible.
+  // returns to the compact timer. Maximize opens the full workspace.
   win.on('restore', () => {
     if (state.user && !win.isMaximized()) setCompactMode(true);
     else sendState();
@@ -787,9 +793,6 @@ async function takeScreenshot() {
 
 // ---------------------------------------------------------------- misc IPC
 ipcMain.handle('get-state', () => { sendState(); });
-ipcMain.handle('set-compact', (event, value) => {
-  if (event.sender === win?.webContents && typeof value === 'boolean') setCompactMode(value);
-});
 ipcMain.handle('show-tracker-menu', event => {
   if (event.sender === win?.webContents) Menu.buildFromTemplate(trackerMenuItems()).popup({window:win});
 });

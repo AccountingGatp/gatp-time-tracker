@@ -140,15 +140,15 @@ test('download-to-desktop launch only accepts a verified company email hint, nev
   assert.deepEqual(googleQuery(null),{hd:'gatpsolutions.com'});
 });
 
-test('compact sizing ignores optional fields and expanded sizing accommodates them', async()=>{
+test('restored sizing accommodates project and optional fields', async()=>{
   const {trackerWindowLayout:layout}=await import('../src/window-layout.js');
   assert.deepEqual(layout({compact:true}),{compact:false,width:400,height:450});
-  assert.deepEqual(layout({signedIn:true,compact:true,taskSelection:true,workNotes:true}),{compact:true,width:334,height:218});
-  assert.deepEqual(layout({signedIn:true}),{compact:false,width:356,height:253});
-  assert.equal(layout({signedIn:true,taskSelection:true,workNotes:true}).height,361);
+  assert.deepEqual(layout({signedIn:true,compact:true,taskSelection:true,workNotes:true}),{compact:true,width:356,height:360});
+  assert.deepEqual(layout({signedIn:true}),{compact:false,width:356,height:258});
+  assert.equal(layout({signedIn:true,taskSelection:true,workNotes:true}).height,360);
 });
 
-test('desktop renderer shows timer-only compact mode and project fields in expanded mode',async()=>{
+test('desktop renderer retains project selection in both layouts and uses a single set of controls',async()=>{
   const {readFileSync}=await import('node:fs');
   const {runInNewContext}=await import('node:vm');
   const html=readFileSync(new URL('../src/ui/index.html', import.meta.url),'utf8');
@@ -157,19 +157,21 @@ test('desktop renderer shows timer-only compact mode and project fields in expan
   const ids=[...html.matchAll(/\bid="([^"]+)"/g)].map(m=>m[1]);
   assert.equal(new Set(ids).size,ids.length,'element IDs must be unique');
   for (const id of ids) elements[id]={hidden:false,value:'',dataset:{},style:{},classList:{toggle(){}},setAttribute(){},textContent:'',innerHTML:''};
-  let render, compactRequested, menuOpened=false, calls=[];
-  const tracker={onState:fn=>render=fn,getState(){},setCompact:v=>{compactRequested=v;},showTrackerMenu:()=>{menuOpened=true;},start:p=>{calls.push(p);return {};}};
+  let render, dashboardOpened=false, menuOpened=false, calls=[];
+  const tracker={onState:fn=>render=fn,getState(){},openDashboard:()=>{dashboardOpened=true;},showTrackerMenu:()=>{menuOpened=true;},start:p=>{calls.push(p);return {};}};
   runInNewContext(js,{document:{getElementById:id=>{assert.ok(elements[id],`Missing element: ${id}`);return elements[id];}},window:{tracker},alert(){},console});
   assert.ok(!elements['project-search']&&!elements['sync']&&!elements['tracking-status']&&!elements['version']&&!elements['btn-signout']);
   const state={configured:true,user:{email:'employee@gatpsolutions.com'},profile:{full_name:'Employee'},clients:[{id:1,name:'Project A'},{id:2,name:'Project B'}],tasks:[{id:9,name:'Task A',client_id:1}],selection:{clientId:1,taskId:null,note:''},todaySeconds:60,taskSelectionEnabled:false,workNotesEnabled:false,canTrack:true,slotActivity:84,running:{seconds:65,clientId:1}};
   render({...state,compact:true});
-  assert.equal(elements['entry-fields'].hidden,true);
-  assert.equal(elements['btn-menu'].hidden,true);
+  assert.equal(elements['entry-fields'].hidden,false);
+  assert.equal(elements['btn-menu'].hidden,false);
   assert.equal(elements['clock'].textContent,'0:01:05');
   assert.equal(elements['now-label'].textContent,'Project A');
   assert.equal(elements['btn-go'].textContent,'Stop');
   assert.equal(elements['activity-pct'].textContent,'84%');
-  await elements['btn-layout'].onclick();assert.equal(compactRequested,false);
+  assert.ok(!elements['btn-layout']);
+  await elements['btn-dashboard'].onclick();assert.equal(dashboardOpened,true);
+  assert.equal(elements['timer-status'].textContent,'Tracking');
   render({...state,compact:false});
   assert.equal(elements['entry-fields'].hidden,false);
   assert.equal(elements['btn-menu'].hidden,false);

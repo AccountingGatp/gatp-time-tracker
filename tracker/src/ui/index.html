@@ -2,6 +2,7 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <meta http-equiv="Content-Security-Policy" content="default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'">
 <title>GATP Time Tracker</title>
 <link rel="stylesheet" href="style.css">
@@ -30,14 +31,25 @@
 
 <!-- Main -->
 <section id="v-main" class="view" hidden>
+  <aside class="workspace-sidebar" aria-label="Workspace">
+    <div class="sidebar-brand"><div class="logo"></div><div><b>GATP</b><small>Time Tracker</small></div></div>
+    <div class="sidebar-nav">
+      <div class="sidebar-label">Workspace</div>
+      <div class="sidebar-active" aria-current="page"><span class="nav-mark"></span>Time tracking</div>
+      <button id="btn-dashboard" type="button">My web dashboard <span aria-hidden="true">↗</span></button>
+    </div>
+    <button id="btn-wide-menu" class="sidebar-menu" type="button">Tracker settings <span aria-hidden="true">⋯</span></button>
+  </aside>
+  <div class="workspace-main">
   <header>
-    <div>
+    <div class="wide-heading"><h1>Time tracking</h1><span id="day-label"></span></div>
+    <div class="account">
+      <div class="account-avatar" id="avatar" aria-hidden="true"></div>
+      <div>
       <b id="who"></b>
       <small id="today">Today 0:00</small>
-    </div>
-    <div class="window-controls">
+      </div>
       <button type="button" class="window-action" id="btn-menu" aria-label="Tracker menu" title="Tracker menu">⋯</button>
-      <button type="button" class="window-action" id="btn-layout" aria-label="Compact view" title="Compact view">−</button>
     </div>
   </header>
 
@@ -47,7 +59,9 @@
   </div>
   <div id="err" class="banner err" hidden></div>
 
+  <div class="workspace-grid">
   <div id="entry-fields" class="entry-fields">
+    <h2 class="wide-only">Current project</h2>
     <label>Project
       <select id="client" aria-label="Project" title="Choose your project"></select>
     </label>
@@ -60,6 +74,7 @@
   </div>
 
   <div class="timer-card" id="timer-card">
+    <div class="timer-top wide-only"><span>Project time today</span><span id="timer-status" class="timer-status">Stopped</span></div>
     <div class="clock" id="clock">0:00:00</div>
     <div class="now" id="now-label">Timer stopped</div>
     <button class="go" id="btn-go">Start</button>
@@ -69,8 +84,12 @@
       <b id="activity-pct">0%</b>
     </div>
   </div>
-
-
+  </div>
+  <div class="wide-only daily-summary">
+    <div><span>Today's total time</span><strong id="day-total">0:00:00</strong></div>
+    <div><span>Tracking status</span><strong id="day-status">Stopped</strong><small id="capture-status"></small></div>
+  </div>
+  </div>
 </section>
 
 <!-- Idle review is modal; no running timer or screenshots until resolved. -->

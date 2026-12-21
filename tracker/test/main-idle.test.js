@@ -28,7 +28,8 @@ function boot(t, initial=1700000000000) {
   const windows=[],queued=[],handlers={};
   class Window extends EventEmitter {
     constructor(opts){super();this.opts=opts;this.dead=false;this.shown=false;this.webContents=new EventEmitter();this.webContents.send=(_event,payload)=>{this.lastPayload=payload;};windows.push(this);}
-    isDestroyed(){return this.dead;} isMaximized(){return false;} isMinimized(){return false;}
+    isDestroyed(){return this.dead;} isMaximized(){return !!this.maximized;} isMinimized(){return false;}
+    maximize(){this.maximized=true;this.emit("maximize");} unmaximize(){this.maximized=false;this.emit("unmaximize");}
     setContentSize(w,h){this.size=[w,h];} setMenuBarVisibility(){} loadFile(_p,opts){this.query=opts?.query;return Promise.resolve();}
     show(){this.shown=true;} focus() {this.focused=true;} destroy(){this.dead=true;this.emit('closed');}
   }
@@ -39,7 +40,7 @@ function boot(t, initial=1700000000000) {
   const src=fs.readFileSync(new URL('../src/main.js',import.meta.url),'utf8')
     .replace(/^import\s+[\s\S]*?from\s+['"][^'"]+['"];\s*/gm,'')
     .replace('const __dirname = path.dirname(fileURLToPath(import.meta.url));', 'const __dirname = app.getPath();');
-  runInNewContext(src+'\n globalThis.api={state,startTimer,stopTimer,tick,resolveIdle,registerPowerEvents,createWindow,sendState};',ctx);
+  runInNewContext(src+'\n globalThis.api={state,startTimer,stopTimer,tick,resolveIdle,registerPowerEvents,createWindow,sendState,setCompactMode};',ctx);
   const api=ctx.api;const st=api.state;
   Object.assign(st,{user:{id:'employee',email:'employee@gatpsolutions.com'},profile:{active:true},settingsLoaded:true,clients:[{id:1,name:'A',active:true},{id:2,name:'B',active:true}]});
   api.createWindow();api.registerPowerEvents();
@@ -140,4 +141,16 @@ test('actual main: retained overnight idle credits only new-day seconds to displ
   assert.equal(h.displayed.projectSeconds,15);assert.equal(h.displayed.todaySeconds,15);
   const retained=h.queued.find(v=>v.row?.source==='idle');
   assert.equal(Date.parse(retained.row.ended_at)-Date.parse(retained.row.started_at),855000);
+});
+
+ test('actual main: native maximize/restore preserves the timer and tray expansion opens full workspace',async t=>{
+  const h=boot(t);await h.startTimer({clientId:1});await h.at(60,0);
+  const w=h.windows[0], id=h.state.running.id;
+  assert.equal(h.displayed.compact,true);
+  w.maximize();assert.equal(h.displayed.compact,false);
+  assert.equal(h.state.running.id,id);assert.equal(h.displayed.projectSeconds,60);
+  w.unmaximize();assert.equal(h.displayed.compact,true);assert.deepEqual(w.size,[356,258]);
+  h.setCompactMode(false);assert.equal(w.isMaximized(),true);
+  h.setCompactMode(true);assert.equal(w.isMaximized(),false);
+  assert.equal(h.state.running.id,id);assert.equal(h.displayed.projectSeconds,60);
 });
