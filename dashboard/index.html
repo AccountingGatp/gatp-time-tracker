@@ -144,6 +144,41 @@ td.zero { color: #c3c7cf; }
 .drawer .day h3 { font-size: 13px; margin: 0 0 6px; display: flex; justify-content: space-between; }
 .overlay { position: fixed; inset: 0; background: rgba(0,0,0,.18); z-index: 9; }
 .form-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 8px 0; }
+/* Add Time — focused, keyboard-accessible dialog with persistent validation. */
+.manual-dialog { width:min(590px,calc(100vw - 28px)); max-width:none; max-height:calc(100dvh - 28px); padding:0; border:1px solid #deE6ef; border-radius:18px; color:var(--ink); background:#fff; box-shadow:0 22px 85px #10263e45; overflow:auto; }
+.manual-dialog::backdrop { background:#14263d80; backdrop-filter:blur(2px); }
+.manual-head { display:flex; align-items:flex-start; gap:12px; padding:22px 26px 18px; border-bottom:1px solid var(--line); }
+.manual-head h2 { margin:0 0 3px; font-size:22px; letter-spacing:-.55px; }
+.manual-head p { color:var(--ink2); margin:0; }
+.manual-head .manual-close { margin-left:auto; min-width:34px; min-height:34px; padding:0; border:1px solid #dbe4ed; border-radius:9px; color:#52667e; background:white; font-size:22px; line-height:1; }
+.manual-head .manual-close:hover:not(:disabled) { background:#eff4fa; }
+.manual-body { border:0; margin:0; min-width:0; padding:20px 26px; display:grid; gap:16px; }
+.manual-field { display:flex; flex-direction:column; gap:6px; min-width:0; }
+.manual-field label { font-size:13px; font-weight:650; color:#2a4059; }
+.manual-field .required { color:#ae363d; font-weight:650; }
+.manual-field input,.manual-field select,.manual-field textarea { width:100%; min-width:0; max-width:100%; min-height:42px; border:1px solid #d5dfe9; border-radius:9px; background:#fff; padding:10px 12px; }
+.manual-field textarea { min-height:74px; resize:vertical; }
+.manual-field [aria-invalid="true"] { border-color:#c7464e; background:#fffafb; }
+.manual-field .field-error { color:#aa2c36; font-size:12px; line-height:1.35; }
+.manual-field .field-error:empty { display:none; }
+.manual-field small { color:var(--ink2); font-size:11px; font-weight:400; }
+.manual-time-grid { display:grid; grid-template-columns:minmax(0,1.2fr) minmax(0,1fr) minmax(0,1fr); gap:10px; }
+.manual-duration { display:flex; justify-content:space-between; gap:12px; align-items:center; background:#f1f6fc; border:1px solid #e0eaf5; color:#425c78; border-radius:10px; padding:10px 13px; }
+.manual-duration strong { color:#173b65; font-size:17px; font-variant-numeric:tabular-nums; }
+.manual-info { margin:0; font-size:12px; line-height:1.45; color:#5a6d82; }
+.manual-info b { color:#344e69; }
+.manual-alert { margin:0 26px 14px; padding:12px 14px; border:1px solid #efc8cd; background:#fff4f4; border-radius:10px; color:#8d2631; overflow-wrap:anywhere; }
+.manual-alert[data-kind="pending"] { background:#eff6ff; border-color:#cfe1f9; color:#285485; }
+.manual-alert h3 { font-size:13px; margin:0 0 4px; }
+.manual-alert p { margin:0; }
+.manual-alert ul { margin:8px 0 0; padding-left:19px; }
+.manual-alert li+li { margin-top:4px; }
+.manual-footer { position:sticky; bottom:0; display:flex; justify-content:flex-end; gap:10px; align-items:center; padding:16px 26px; border-top:1px solid var(--line); background:#fff; }
+.manual-footer .btn { min-height:43px; padding-inline:20px; }
+.manual-footer .btn.primary { min-width:132px; }
+.manual-dialog button:disabled { opacity:.6; cursor:not-allowed; }
+@media(max-width:550px) { .manual-dialog { border-radius:14px; max-height:calc(100dvh - 16px); width:calc(100vw - 16px); }.manual-head,.manual-body,.manual-footer { padding-left:16px; padding-right:16px; }.manual-alert { margin-left:16px; margin-right:16px; }.manual-time-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }.manual-time-grid .manual-field:first-child { grid-column:1/-1; }.manual-footer .btn { flex:1; } }
+
 
 /* auth */
 .auth { max-width:420px; margin:12vh auto; background:#fff; border:1px solid var(--line); border-radius:18px; padding:32px; display:flex; flex-direction:column; gap:12px; box-shadow:0 12px 42px #14263d0c; }
@@ -202,7 +237,8 @@ td.zero { color: #c3c7cf; }
 @media(forced-colors:active) { .signin-google-mark { background:none; color:ButtonText; -webkit-text-fill-color:ButtonText; } }
 
 .msg { color: var(--crit); min-height: 18px; }
-.toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #191919; color: #fff; padding: 8px 16px; border-radius: 8px; z-index: 30; }
+.toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #191919; color: #fff; padding: 12px 18px; border-radius: 10px; z-index: 30; max-width:calc(100vw - 30px); box-shadow:0 6px 24px #101b2a28; }
+.toast.success { background:#146746; }
 .tag { font-size: 11px; border-radius: 10px; padding: 1px 7px; background: #eef0f4; color: var(--ink2); }
 .tag.manual { background: #fff4dd; color: #8a5a00; }
 .empty { color: var(--ink2); padding: 24px; text-align: center; }
@@ -238,7 +274,7 @@ let profilePoll = false;
 let people = [], clients = [], tasks = [], settings = {};
 
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const toast = t => { const d = document.createElement('div'); d.className = 'toast'; d.textContent = t; document.body.append(d); setTimeout(() => d.remove(), 2600); };
+const toast = (t, duration=2600, success=false) => { const d = document.createElement('div'); d.className = 'toast'+(success?' success':''); d.setAttribute('role','status'); d.textContent = t; document.body.append(d); setTimeout(() => d.remove(), duration); };
 
 function setupScreen() {
   app.innerHTML = `<div class="auth"><h1>Connect the dashboard</h1>
@@ -585,7 +621,7 @@ function drawer(html) {
   document.addEventListener('keydown', escClose);
   return d;
 }
-function closeDrawer() { document.querySelectorAll('.drawer,.overlay').forEach(x => x.remove()); document.removeEventListener('keydown', escClose); }
+function closeDrawer() { document.querySelectorAll('.drawer,.overlay').forEach(x => x.remove()); document.querySelectorAll('.manual-dialog').forEach(x=>{x.close();x.remove();}); document.removeEventListener('keydown', escClose); }
 function escClose(e) { if (e.key === 'Escape') closeDrawer(); }
 
 function openPerson(userId, entries) {
@@ -642,45 +678,145 @@ function editTimeForm(entry) {
   };
 }
 
+// Use the same local-time interpretation as the timesheet filters.
+function manualRange(day,from,to) {
+  const start=new Date(day+'T'+from),end=new Date(day+'T'+to);
+  if(!day||!from||!to||!Number.isFinite(+start)||!Number.isFinite(+end)||dayKey(start)!==day||dayKey(end)!==day||end<=start)return null;
+  return {start,end,seconds:(end-start)/1000};
+}
+function manualDuration(seconds) {
+  const mins=Math.round(seconds/60);
+  return Math.floor(mins/60)+'h '+pad(mins%60)+'m';
+}
+async function manualConflicts(userId,start,end) {
+  // Across all projects for the selected employee, with the database's
+  // half-open interval convention: adjacent entries are valid.
+  const {data,error}=await sb.from('v_time_entries').select('started_at,effective_end,client_name,is_running,source')
+    .eq('user_id',userId).lt('started_at',end.toISOString()).gt('effective_end',start.toISOString()).order('started_at').limit(6);
+  if(error)throw Error('overlap-check-unavailable');
+  return data||[];
+}
+function manualConflictLabel(entry) {
+  const a=new Date(entry.started_at),b=new Date(entry.effective_end);
+  const stamp=d=>d.toLocaleDateString([], {day:'numeric',month:'short',year:'numeric'})+' '+time(d);
+  return (entry.client_name||'Unnamed project')+' · '+stamp(a)+' – '+(dayKey(a)===dayKey(b)?time(b):stamp(b))+(entry.is_running?' (running timer)':'');
+}
 function manualForm(personId=F.person) {
   if(!canAdmin)return;
-  const today=dayKey(new Date()), chosenProject=clients.some(c=>c.active&&String(c.id)===String(F.client))?String(F.client):'';
-  const d=drawer(`<h2>Add time manually</h2><p class="muted">Manual time is recorded as inactive with 0% activity. No screenshots are created, and the time is included in overall activity.</p>
-    <div class="form-row"><label>Person <select id="m-p"><option value="">Choose a person…</option>${people.map(p=>`<option value="${p.id}" ${personId===p.id?'selected':''}>${esc(p.full_name||p.email)}</option>`).join('')}</select></label></div>
-    <div class="form-row"><label>Project <select id="m-c"><option value="">Choose a project…</option>${clients.filter(c=>c.active).map(c=>`<option value="${c.id}" ${chosenProject===String(c.id)?'selected':''}>${esc(c.name)}</option>`).join('')}</select></label>
-      <label ${settings.task_selection_enabled?'':'hidden'}>Task <select id="m-t"></select></label></div>
-    <div class="form-row"><label>Date <input type="date" id="m-d" value="${today}"></label>
-      <label>From <input type="time" id="m-s" value="09:00"></label><label>To <input type="time" id="m-e" value="10:00"></label></div>
-    <div class="form-row"><input id="m-n" placeholder="Reason for adding time (required)" style="flex:1"></div>
-    <div class="form-row"><button class="btn primary" id="m-save">Save</button><button class="btn" id="m-cancel">Cancel</button></div>`);
-  const project=d.querySelector('#m-c'),person=d.querySelector('#m-p');
-  const fillTasks=()=>{const c=Number(project.value);d.querySelector('#m-t').innerHTML='<option value="">Choose a task…</option>'+tasks.filter(t=>t.active&&(t.client_id==null||t.client_id===c)).map(t=>`<option value="${t.id}">${esc(t.name)}</option>`).join('');};
-  let lookup=0,projectTouched=false;
-  async function defaultProject(){
-    if(chosenProject||projectTouched||!person.value)return;
-    const ticket=++lookup,id=person.value;
-    const {data}=await sb.from('v_time_entries').select('client_id').eq('user_id',id).not('client_id','is',null).order('started_at',{ascending:false}).limit(1).maybeSingle();
-    if(ticket!==lookup||projectTouched||person.value!==id||!d.isConnected)return;
-    project.value=clients.some(c=>c.active&&String(c.id)===String(data?.client_id))?String(data.client_id):'';fillTasks();
+  const today=dayKey(new Date()), chosenDay=F.from===F.to&&F.from&&F.from<=today?F.from:today,
+    chosenProject=clients.some(c=>c.active&&String(c.id)===String(F.client))?String(F.client):'';
+  closeDrawer();
+  const d=document.createElement('dialog');d.className='manual-dialog';d.setAttribute('aria-labelledby','manual-title');
+  const field=(id,label,control,help='')=>`<div class="manual-field"><label for="${id}">${label} <span class="required" aria-hidden="true">*</span></label>${control}${help}<span id="${id}-error" class="field-error"></span></div>`;
+  const inputAttrs=id=>`id="${id}" required aria-describedby="${id}-error"`;
+  d.innerHTML=`<form id="manual-time-form" novalidate>
+    <header class="manual-head"><div><h2 id="manual-title">Add time</h2><p>Record missed working time for an employee.</p></div><button type="button" class="manual-close" id="m-close" aria-label="Close add time">×</button></header>
+    <fieldset class="manual-body" id="m-fields">
+      ${field('m-p','Employee',`<select ${inputAttrs('m-p')}><option value="">Select employee</option>${people.map(p=>`<option value="${esc(p.id)}" ${personId===p.id?'selected':''}>${esc(p.full_name||p.email)}</option>`).join('')}</select>`)}
+      ${field('m-c','Project',`<select ${inputAttrs('m-c')}><option value="">Select project</option>${clients.filter(c=>c.active).map(c=>`<option value="${esc(c.id)}" ${chosenProject===String(c.id)?'selected':''}>${esc(c.name)}</option>`).join('')}</select>`)}
+      <div ${settings.task_selection_enabled?'':'hidden'}>${field('m-t','Task',`<select ${inputAttrs('m-t')}></select>`)}</div>
+      <div class="manual-time-grid">
+        ${field('m-d','Work date',`<input type="date" ${inputAttrs('m-d')} value="${chosenDay}">`)}
+        ${field('m-s','Start time',`<input type="time" ${inputAttrs('m-s')} value="09:00">`)}
+        ${field('m-e','End time',`<input type="time" ${inputAttrs('m-e')} value="10:00">`)}
+      </div>
+      <div class="manual-duration"><span>Time to add <small class="muted">· local time</small></span><strong id="m-duration" aria-live="polite">1h 00m</strong></div>
+      ${field('m-n','Reason for adding time',`<textarea ${inputAttrs('m-n')} maxlength="1000" placeholder="e.g. Forgot to start the timer during a client meeting"></textarea>`,'<small>Required for the time correction history.</small>')}
+      <p class="manual-info"><b>Manual time · 0% activity</b> — Included in total hours and overall activity. No screenshots are created.</p>
+    </fieldset>
+    <div id="m-alert" class="manual-alert" role="alert" aria-live="assertive" hidden></div>
+    <footer class="manual-footer"><button type="button" class="btn" id="m-cancel">Cancel</button><button type="submit" class="btn primary" id="m-save">Add time</button></footer>
+  </form>`;
+  document.body.append(d);
+  const $=id=>d.querySelector('#'+id),project=$('m-c'),person=$('m-p'),task=$('m-t'),save=$('m-save'),alert=$('m-alert');
+  const inputs=['m-p','m-c','m-t','m-d','m-s','m-e','m-n'];
+  let busy=false,lookup=0,projectTouched=false;
+  const close=()=>{if(!busy){d.close();d.remove();}};
+  d.addEventListener('cancel',e=>{e.preventDefault();close();});
+  d.addEventListener('close',()=>d.remove());
+  $('m-close').onclick=$('m-cancel').onclick=close;
+  d.showModal();
+  function showAlert(title,message,conflicts=[],pending=false) {
+    alert.dataset.kind=pending?'pending':'error';
+    alert.innerHTML=`<h3>${esc(title)}</h3><p>${esc(message)}</p>${conflicts.length?`<ul>${conflicts.slice(0,5).map(e=>`<li>${esc(manualConflictLabel(e))}</li>`).join('')}${conflicts.length>5?'<li>Additional overlapping entries exist.</li>':''}</ul>`:''}`;
+    alert.hidden=false;
+    if(!pending)alert.scrollIntoView({block:'nearest'});
   }
-  project.onchange=()=>{projectTouched=true;fillTasks();};
-  person.onchange=()=>{if(!chosenProject&&!projectTouched){project.value='';fillTasks();defaultProject();}};
-  fillTasks();defaultProject();
-  d.querySelector('#m-cancel').onclick=closeDrawer;
-  const save=d.querySelector('#m-save');
-  save.onclick=async()=>{
-    const day=d.querySelector('#m-d').value;
-    const start=new Date(`${day}T${d.querySelector('#m-s').value}`),end=new Date(`${day}T${d.querySelector('#m-e').value}`);
-    if(!(end>start))return toast('End time must be after start time.');
-    const reason=d.querySelector('#m-n').value.trim();
-    if(!reason||!person.value||!project.value)return toast('Select a person and project, and enter a reason.');
-    if(settings.task_selection_enabled&&!d.querySelector('#m-t').value)return toast('Choose a task.');
-    save.disabled=true;
+  function clearAlert(){alert.hidden=true;alert.innerHTML='';}
+  function fieldError(id,message=''){
+    $(id+'-error').textContent=message;
+    if(message)$(id).setAttribute('aria-invalid','true');else $(id).removeAttribute('aria-invalid');
+  }
+  const updateDuration=()=>{const r=manualRange($('m-d').value,$('m-s').value,$('m-e').value);$('m-duration').textContent=r?manualDuration(r.seconds):'—';};
+  const fillTasks=()=>{const c=String(project.value);task.innerHTML='<option value="">Select task</option>'+tasks.filter(t=>t.active&&(t.client_id==null||String(t.client_id)===c)).map(t=>`<option value="${esc(t.id)}">${esc(t.name)}</option>`).join('');};
+  async function defaultProject(){
+    if(chosenProject||projectTouched||!person.value||busy)return;
+    const ticket=++lookup,id=person.value;
     try{
-      const {error}=await sb.from('time_entries').insert({user_id:person.value,client_id:Number(project.value),task_id:settings.task_selection_enabled?Number(d.querySelector('#m-t').value)||null:null,started_at:start.toISOString(),ended_at:end.toISOString(),last_seen_at:end.toISOString(),note:settings.work_notes_enabled?reason:null,correction_reason:reason,source:'manual'});
-      if(error)return toast(error.message);
-      toast('Time added at 0% activity');closeDrawer();renderTab();
-    }finally{save.disabled=false;}
+      const {data}=await sb.from('v_time_entries').select('client_id').eq('user_id',id).not('client_id','is',null).order('started_at',{ascending:false}).limit(1).maybeSingle();
+      if(ticket!==lookup||busy||projectTouched||person.value!==id||!d.isConnected)return;
+      project.value=clients.some(c=>c.active&&String(c.id)===String(data?.client_id))?String(data.client_id):'';fillTasks();
+      if(project.value)fieldError('m-c');
+    }catch{/* Project can always be selected manually. */}
+  }
+  project.addEventListener('change',()=>{projectTouched=true;fillTasks();fieldError('m-t');});
+  person.addEventListener('change',()=>{if(!chosenProject&&!projectTouched){project.value='';fillTasks();defaultProject();}});
+  for(const id of inputs)$(id).addEventListener('input',()=>{fieldError(id);clearAlert();if(['m-d','m-s','m-e'].includes(id)){fieldError('m-e');updateDuration();}});
+  fillTasks();defaultProject();updateDuration();
+  const setBusy=value=>{busy=value;$('m-fields').disabled=value;save.disabled=value;$('m-close').disabled=value;$('m-cancel').disabled=value;save.textContent=value?'Checking…':'Add time';};
+  $('manual-time-form').onsubmit=async event=>{
+    event.preventDefault();
+    if(busy||!canAdmin)return;
+    clearAlert();for(const id of inputs)fieldError(id);
+    const day=$('m-d').value,from=$('m-s').value,to=$('m-e').value,reason=$('m-n').value.trim();
+    const selectedPerson=person.value,selectedProject=project.value,selectedTask=task.value;
+    const range=manualRange(day,from,to),errors=[];
+    const invalid=(id,message)=>{fieldError(id,message);errors.push(id);};
+    if(!selectedPerson)invalid('m-p','Select an employee.');
+    if(!selectedProject)invalid('m-c','Select a project.');
+    if(settings.task_selection_enabled&&!selectedTask)invalid('m-t','Select a task.');
+    if(!day)invalid('m-d','Select the work date.');
+    if(!from)invalid('m-s','Enter the start time.');
+    if(!to)invalid('m-e','Enter the end time.');
+    else if(day&&from&&!range)invalid('m-e','End time must be later than start time on the same date.');
+    if(!reason)invalid('m-n','Enter a reason for adding time.');
+    if(errors.length){$(errors[0]).focus();return;}
+    const {start,end,seconds}=range;
+    ++lookup;setBusy(true);
+    let checking=true;
+    try{
+      showAlert('Checking time','Checking existing entries for '+personName(selectedPerson)+'…',[],true);
+      const conflicts=await manualConflicts(selectedPerson,start,end);
+      if(!d.isConnected||!canAdmin)return;
+      if(conflicts.length){showAlert('Overlapping time','Time is already recorded for this employee during the selected period. Choose a time range that does not overlap these entries.',conflicts);return;}
+      checking=false;save.textContent='Adding…';
+      showAlert('Adding time','Saving the manual entry…',[],true);
+      const {error}=await sb.from('time_entries').insert({user_id:selectedPerson,client_id:Number(selectedProject),task_id:settings.task_selection_enabled?Number(selectedTask)||null:null,started_at:start.toISOString(),ended_at:end.toISOString(),last_seen_at:end.toISOString(),note:settings.work_notes_enabled?reason:null,correction_reason:reason,source:'manual'});
+      if(!d.isConnected||!canAdmin)return;
+      if(error){
+        if(/overlap/i.test(error.message||'')||error.code==='23P01'){
+          let latest=[];try{latest=await manualConflicts(selectedPerson,start,end);}catch{}
+          showAlert('Overlapping time','The time tracker rejected this period because it overlaps another entry for the employee. Adjust the start or end time and try again.',latest);
+        }else if(/reason.*required|required.*reason/i.test(error.message||'')){
+          fieldError('m-n','A correction reason is required. Check your reason and time range.');showAlert('Time not added','Check the reason and selected time range, then try again.');
+        }else if(error.code==='42501'||/row.level security|permission denied/i.test(error.message||'')){
+          showAlert('Time not added','You do not have permission to add time for this employee. Contact your administrator.');
+        }else if(!error.code||/fetch|network|timeout/i.test(error.message||'')){
+          showAlert('Could not confirm save','Check the employee’s timesheet before trying again. Your entries may have been saved if the connection was interrupted.');
+        }else showAlert('Time not added','The time tracker could not save this entry. Check the selected employee, project and time range, then try again. Contact support if the problem continues.');
+        return;
+      }
+      const name=personName(selectedPerson);
+      d.close();d.remove();
+      // Ensure the just-saved entry is visible if filters would hide it.
+      if(day<F.from||day>F.to){F.from=F.to=day;F.preset='custom';}
+      if(F.person&&F.person!==selectedPerson)F.person=selectedPerson;
+      if(F.client&&String(F.client)!==selectedProject)F.client=selectedProject;
+      toast('Time added successfully · '+name+' · '+manualDuration(seconds)+' · 0% activity',5500,true);
+      renderFilters();renderTab();
+    }catch{
+      if(d.isConnected)showAlert(checking?'Could not check overlapping time':'Could not confirm save',checking?'The existing entries could not be checked. Nothing was submitted. Please try again.':'Check the employee’s timesheet before trying again; the connection was interrupted.');
+    }finally{if(d.isConnected)setBusy(false);}
   };
 }
 
