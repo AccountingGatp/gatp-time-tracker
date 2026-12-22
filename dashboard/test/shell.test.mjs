@@ -42,3 +42,27 @@ test('employee and manager sidebars never show administrative routes',async()=>{
     assert.equal(element('main').innerHTML.includes('id="add-manual"'),false);
   }
 });
+
+test('public login offers Google only, preserves work-account restriction and handles errors',async()=>{
+  const els=new Map(),calls=[];
+  const el=id=>{if(!els.has(id))els.set(id,{innerHTML:'',dataset:{},textContent:'',disabled:false});return els.get(id);};
+  const ctx={document:{getElementById:el},window:{supabase:{createClient(){}},GATP_CONFIG:{supabaseUrl:'https://project.example',supabaseAnonKey:'public-key'}},location:{protocol:'https:',origin:'https://tracker.gatpsolutions.com'},localStorage:{getItem:()=>null},sbMock:{auth:{signInWithOAuth:async opts=>{calls.push(opts);return{error:{message:'Please retry'}};}}},console,Date};
+  const api=runInNewContext(source+'\n sb=sbMock; globalThis.api={loginScreen,isGatpEmail}; api;',ctx);
+  api.loginScreen('<img src=x>');
+  const markup=el('app').innerHTML;
+  assert.match(markup,/Continue with Google/);
+  assert.match(markup,/@gatpsolutions\.com/);
+  assert.match(markup,/&lt;img src=x&gt;/);
+  assert.doesNotMatch(markup,/download|password|id="reset"/i);
+  assert.equal(api.isGatpEmail('example@gatpsolutions.com'),true);
+  assert.equal(api.isGatpEmail('example@gmail.com'),false);
+  await el('go').onclick();
+  assert.equal(calls.length,1);
+  assert.equal(calls[0].provider,'google');
+  assert.equal(calls[0].options.redirectTo,'https://tracker.gatpsolutions.com/');
+  assert.equal(calls[0].options.queryParams.hd,'gatpsolutions.com');
+  assert.equal(calls[0].options.queryParams.prompt,'select_account');
+  assert.equal(el('m').dataset.state,'error');
+  assert.equal(el('m').textContent,'Please retry');
+  assert.equal(el('go').disabled,false);
+});

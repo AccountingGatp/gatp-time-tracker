@@ -152,6 +152,55 @@ td.zero { color: #c3c7cf; }
 .auth .btn { min-height:44px; }
 .auth h1 { font-size:24px; margin:0 0 4px; letter-spacing:-.6px; }
 .auth input { width: 100%; padding: 9px 10px; }
+
+/* Public Google sign-in — independent of the authenticated workspace. */
+.signin { min-height:100vh; min-height:100dvh; display:grid; grid-template-columns:minmax(360px, .95fr) minmax(420px, 1.05fr); background:#fbfcfe; }
+.signin-brand-panel { position:relative; isolation:isolate; display:flex; flex-direction:column; justify-content:space-between; overflow:hidden; background:radial-gradient(ellipse at 86% 85%, #285c90 0%, transparent 56%),linear-gradient(145deg,#102238 0%,#18334f 65%,#214d77 100%); color:#fff; padding:clamp(32px,4.6vw,76px); }
+.signin-brand-panel::before { content:""; position:absolute; z-index:-1; width:720px; height:720px; right:-340px; bottom:-325px; border:1px solid #ffffff17; border-radius:50%; box-shadow:0 0 0 65px #ffffff08,0 0 0 130px #ffffff05; pointer-events:none; }
+.signin-brand { display:flex; align-items:center; gap:13px; }
+.signin-brand .brand-mark { width:46px; height:46px; border-radius:13px; background:#2875d7; font-size:22px; box-shadow:0 7px 18px #071b3550; }
+.signin-brand b { display:block; font-size:18px; font-weight:680; letter-spacing:-.35px; }
+.signin-brand small { display:block; color:#bed0e3; font-size:12px; margin-top:2px; }
+.signin-hero { max-width:520px; margin:32px 0; }
+.signin-hero h2 { font-size:clamp(36px,4vw,59px); line-height:1.06; font-weight:680; letter-spacing:-2px; margin:0 0 22px; max-width:480px; }
+.signin-hero p { color:#c4d4e7; font-size:16px; line-height:1.65; margin:0; max-width:390px; }
+.signin-visual { position:relative; width:min(100%,350px); height:211px; margin-top:34px; }
+.signin-orbit { position:absolute; inset:7px auto auto 22px; width:194px; height:194px; display:grid; place-items:center; border:1px solid #9dc8ff30; border-radius:50%; box-shadow:0 0 0 15px #b3d4ff09,0 0 0 31px #b3d4ff06; }
+.signin-clock { position:relative; width:151px; height:151px; border:1px solid #a8cdff5c; border-radius:50%; background:linear-gradient(140deg,#6296d22a,#ffffff0e); box-shadow:0 14px 38px #071d3a50,inset 0 1px 0 #ffffff20; }
+.signin-clock::before { content:""; position:absolute; inset:11px; border-radius:50%; background:repeating-conic-gradient(from 0deg,#c1ddff 0deg 1.8deg,transparent 1.8deg 30deg); mask:radial-gradient(transparent 64%,#000 65%,#000 71%,transparent 72%); opacity:.7; }
+.signin-clock::after { content:""; position:absolute; top:50%; left:50%; transform:translate(-50%,-50%); width:12px; height:12px; border-radius:50%; background:#a9d6ff; box-shadow:0 0 0 4px #345d87; }
+.signin-hand { position:absolute; bottom:50%; left:calc(50% - 2px); width:4px; height:46px; transform-origin:50% 100%; transform:rotate(48deg); background:#d0e9ff; border-radius:5px; }
+.signin-hand.short { height:35px; width:5px; left:calc(50% - 2.5px); transform:rotate(-56deg); background:#7ebdff; }
+.signin-trails { position:absolute; top:54px; left:211px; right:4px; display:grid; gap:16px; }
+.signin-trails i { display:block; width:100%; height:1px; background:linear-gradient(90deg,#8cc5ff88,transparent); }
+.signin-trails i:nth-child(2) { width:76%; }.signin-trails i:nth-child(3) { width:50%; }
+.signin-panel-footer { color:#b7cce2; font-size:12px; }
+.signin-main { display:flex; flex-direction:column; justify-content:center; align-items:center; padding:clamp(28px,5vw,88px); }
+.signin-form { width:100%; max-width:410px; padding:0; }
+.signin-form h1 { font-size:clamp(30px,3vw,40px); line-height:1.15; letter-spacing:-1.3px; color:#14263d; margin:0 0 12px; font-weight:700; }
+.signin-intro { color:#56677d; font-size:15px; line-height:1.6; margin:0 0 30px; }
+.signin-intro strong { font-weight:650; color:#263c56; overflow-wrap:anywhere; }
+.signin-google { width:100%; display:flex; align-items:center; justify-content:center; gap:12px; min-height:56px; border:1px solid #cad6e4; border-radius:11px; background:#fff; color:#1c3048; font-size:15px; font-weight:650; box-shadow:0 3px 8px #1528400a; transition:border-color .18s,box-shadow .18s,background .18s; }
+.signin-google:hover:not(:disabled) { border-color:#7aa8e1; background:#f8fbff; box-shadow:0 5px 15px #1767d215; }
+.signin-google:disabled { opacity:.65; cursor:wait; }
+.signin-google-mark { font:700 24px/1 Arial,sans-serif; width:24px; text-align:center; color:#4285f4; background:conic-gradient(#4285f4 0deg 100deg,#34a853 100deg 200deg,#fbbc05 200deg 250deg,#ea4335 250deg 315deg,#4285f4 315deg); -webkit-background-clip:text; background-clip:text; -webkit-text-fill-color:transparent; }
+.signin-status:not(:empty) { margin:14px 0 0; border:1px solid #f1ccd0; background:#fff3f4; color:#a62b35; padding:11px 13px; border-radius:9px; overflow-wrap:anywhere; }
+.signin-status[data-state="pending"]:not(:empty) { background:#eff6ff; border-color:#d9e8fa; color:#285785; }
+.signin-first { color:#657489; font-size:13px; line-height:1.6; margin:19px 0 0; }
+.signin-help { margin:34px 0 0; padding-top:22px; border-top:1px solid #e1e7ef; color:#657489; font-size:13px; }
+.signin-help strong { color:#334a64; font-weight:650; }
+.signin-form .link { display:block; margin-top:18px; font-size:12px; }
+@media(max-width:800px) {
+  .signin { grid-template-columns:minmax(0,1fr); grid-template-rows:auto 1fr; }
+  .signin-brand-panel { padding:24px clamp(22px,6vw,48px); }
+  .signin-hero,.signin-panel-footer { display:none; }
+  .signin-brand .brand-mark { width:40px; height:40px; border-radius:10px; font-size:19px; }
+  .signin-main { padding:46px clamp(22px,6vw,48px); }
+}
+@media(max-height:640px) and (min-width:801px) { .signin-brand-panel { padding:30px 42px; }.signin-hero { margin:22px 0; }.signin-visual { height:162px; margin-top:18px; transform:scale(.76); transform-origin:left top; } }
+@media(prefers-reduced-motion:reduce) { .signin-google { transition:none; } }
+@media(forced-colors:active) { .signin-google-mark { background:none; color:ButtonText; -webkit-text-fill-color:ButtonText; } }
+
 .msg { color: var(--crit); min-height: 18px; }
 .toast { position: fixed; bottom: 18px; left: 50%; transform: translateX(-50%); background: #191919; color: #fff; padding: 8px 16px; border-radius: 8px; z-index: 30; }
 .tag { font-size: 11px; border-radius: 10px; padding: 1px 7px; background: #eef0f4; color: var(--ink2); }
@@ -212,16 +261,29 @@ function setupScreen() {
 
 function loginScreen(msg = '') {
   me=null;isAdmin=canAdmin=false;
-  app.innerHTML=`<div class="auth"><div class="brand-mark" aria-hidden="true">G</div><h1>GATP Time Tracker</h1>
-    <p class="muted">Sign in with your @gatpsolutions.com Google account. Your employee profile is created automatically on first sign-in.</p>
-    <div class="msg" id="m" role="status" aria-live="polite">${esc(msg)}</div>
-    <button class="btn primary" id="go">Continue with Google</button>
-    <button class="btn" id="download-login">Sign in to download desktop app</button>
-    ${(bridge||deployConfig)?'':'<button class="link" id="reset" style="font-size:12px">Use a different Supabase project</button>'}</div>`;
+  app.innerHTML=`<div class="signin">
+    <section class="signin-brand-panel" aria-label="GATP Time Tracker">
+      <div class="signin-brand"><span class="brand-mark" aria-hidden="true">G</span><div><b>GATP Time Tracker</b><small>GATP Solutions</small></div></div>
+      <div class="signin-hero"><h2>Your time,<br>in focus.</h2><p>View your timesheets, projects and recorded activity in one place.</p>
+        <div class="signin-visual" aria-hidden="true"><div class="signin-orbit"><div class="signin-clock"><i class="signin-hand"></i><i class="signin-hand short"></i></div></div><div class="signin-trails"><i></i><i></i><i></i></div></div>
+      </div>
+      <div class="signin-panel-footer">Company workspace</div>
+    </section>
+    <main class="signin-main"><section class="signin-form" aria-labelledby="signin-title">
+      <h1 id="signin-title">Welcome back</h1>
+      <p class="signin-intro">Sign in with your <strong>@gatpsolutions.com</strong> Google account.</p>
+      <button class="signin-google" id="go"><span class="signin-google-mark" aria-hidden="true">G</span>Continue with Google</button>
+      <div class="signin-status" id="m" role="status" aria-live="polite" data-state="error">${esc(msg)}</div>
+      <p class="signin-first">First time here? Your employee profile is created automatically when you sign in.</p>
+      <p class="signin-help"><strong>Need help?</strong> Contact your administrator.</p>
+      ${(bridge||deployConfig)?'':'<button class="link" id="reset">Use a different Supabase project</button>'}
+    </section></main>
+  </div>`;
   const button=document.getElementById('go'),note=document.getElementById('m');
   button.onclick=async()=>{
     if(button.disabled)return;
     button.disabled=true;
+    note.dataset.state='pending';
     note.textContent='Redirecting to Google…';
     try{
       // The native client opens Google in the OS browser rather than a webview.
@@ -229,11 +291,10 @@ function loginScreen(msg = '') {
       const {error}=await sb.auth.signInWithOAuth({provider:'google',options:{
         redirectTo:location.origin+'/',queryParams:{hd:'gatpsolutions.com',prompt:'select_account'}
       }});
-      if(error)note.textContent=error.message;
-    }catch{note.textContent='Sign-in could not be completed. Please try again.';}
+      if(error){note.dataset.state='error';note.textContent=error.message;}
+    }catch{note.dataset.state='error';note.textContent='Sign-in could not be completed. Please try again.';}
     finally{button.disabled=false;}
   };
-  document.getElementById('download-login').onclick=()=>{try{sessionStorage.setItem('gatp-download-intent','1');}catch{} F.tab='downloads';button.click();};
   const r=document.getElementById('reset');if(r)r.onclick=()=>{try{localStorage.removeItem('gatp-config');}catch{}cfg=null;boot();};
 }
 const isGatpEmail = email => typeof email==='string'&&/^[^@\s]+@gatpsolutions\.com$/i.test(email.trim());
